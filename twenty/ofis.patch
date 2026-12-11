@@ -1,0 +1,2086 @@
+diff --git a/packages/twenty-emails/src/components/Footer.tsx b/packages/twenty-emails/src/components/Footer.tsx
+index 66837123..67051956 100644
+--- a/packages/twenty-emails/src/components/Footer.tsx
++++ b/packages/twenty-emails/src/components/Footer.tsx
+@@ -12,6 +12,7 @@ type FooterProps = {
+ };
+ 
+ export const Footer = ({ i18n }: FooterProps) => {
++  return null;
+   return (
+     <Container style={footerContainerStyle}>
+       <Row>
+diff --git a/packages/twenty-emails/src/components/Logo.tsx b/packages/twenty-emails/src/components/Logo.tsx
+index 31843f1a..f816f2c0 100644
+--- a/packages/twenty-emails/src/components/Logo.tsx
++++ b/packages/twenty-emails/src/components/Logo.tsx
+@@ -10,6 +10,7 @@ type LogoProps = {
+ };
+ 
+ export const Logo = ({ i18n }: LogoProps) => {
++  return null;
+   return (
+     <Img
+       src="https://app.twenty.com/images/icons/windows11/Square150x150Logo.scale-100.png"
+diff --git a/packages/twenty-front/src/modules/app/components/DefaultLayout.tsx b/packages/twenty-front/src/modules/app/components/DefaultLayout.tsx
+index 24b5a94b..50164b0d 100644
+--- a/packages/twenty-front/src/modules/app/components/DefaultLayout.tsx
++++ b/packages/twenty-front/src/modules/app/components/DefaultLayout.tsx
+@@ -2,6 +2,7 @@ import { AppErrorBoundary } from '@/error-handler/components/AppErrorBoundary';
+ import { AppFullScreenErrorFallback } from '@/error-handler/components/AppFullScreenErrorFallback';
+ import { AppPageErrorFallback } from '@/error-handler/components/AppPageErrorFallback';
+ import { DefaultLayoutNavigationDrawer } from '@/app/components/DefaultLayoutNavigationDrawer';
++import { OFIS_EMBEDDED, OfisEmbedBridge } from '@/ofis/OfisEmbed';
+ import { FileUploadProvider } from '@/file-upload/components/FileUploadProvider';
+ import { InformationBannerIsImpersonating } from '@/information-banner/components/impersonate/InformationBannerIsImpersonating';
+ import { KeyboardShortcutMenu } from '@/keyboard-shortcut-menu/components/KeyboardShortcutMenu';
+@@ -75,6 +76,7 @@ export const DefaultLayout = () => {
+             <StyledPageContainer>
+               <PageDragDropProvider>
+                 <KeyboardShortcutMenu />
++                <OfisEmbedBridge />
+                 <DefaultLayoutNavigationDrawer />
+                 <StyledMainContainer>
+                   <AppErrorBoundary FallbackComponent={AppPageErrorFallback}>
+@@ -83,7 +85,7 @@ export const DefaultLayout = () => {
+                 </StyledMainContainer>
+               </PageDragDropProvider>
+             </StyledPageContainer>
+-            {isMobile && <MobileNavigationBar />}
++            {isMobile && !OFIS_EMBEDDED && <MobileNavigationBar />}
+           </AppErrorBoundary>
+         </StyledLayout>
+       </FileUploadProvider>
+diff --git a/packages/twenty-front/src/modules/app/components/DefaultLayoutNavigationDrawer.tsx b/packages/twenty-front/src/modules/app/components/DefaultLayoutNavigationDrawer.tsx
+index 8590ad6b..c486b306 100644
+--- a/packages/twenty-front/src/modules/app/components/DefaultLayoutNavigationDrawer.tsx
++++ b/packages/twenty-front/src/modules/app/components/DefaultLayoutNavigationDrawer.tsx
+@@ -1,6 +1,8 @@
+ import { AppNavigationDrawer } from '@/navigation/components/AppNavigationDrawer';
++import { OFIS_EMBEDDED } from '@/ofis/OfisEmbed';
+ import { useShowFullscreen } from '@/ui/layout/fullscreen/hooks/useShowFullscreen';
+ import { styled } from '@linaria/react';
++import { useLocation } from 'react-router-dom';
+ 
+ const StyledNavigationDrawerWrapper = styled.div`
+   flex-shrink: 0;
+@@ -12,8 +14,9 @@ const StyledNavigationDrawerWrapper = styled.div`
+ 
+ export const DefaultLayoutNavigationDrawer = () => {
+   const showFullscreen = useShowFullscreen();
++  const { pathname } = useLocation();
+ 
+-  if (showFullscreen) {
++  if (showFullscreen || (OFIS_EMBEDDED && !pathname.startsWith('/settings'))) {
+     return null;
+   }
+ 
+diff --git a/packages/twenty-front/src/modules/auth/sign-in-up/components/FooterNote.tsx b/packages/twenty-front/src/modules/auth/sign-in-up/components/FooterNote.tsx
+index a5d32fc4..958c9812 100644
+--- a/packages/twenty-front/src/modules/auth/sign-in-up/components/FooterNote.tsx
++++ b/packages/twenty-front/src/modules/auth/sign-in-up/components/FooterNote.tsx
+@@ -58,6 +58,7 @@ const StyledSeparator = styled.span`
+ `;
+ 
+ export const FooterNote = () => {
++  return null;
+   const { isOnAWorkspace } = useIsCurrentLocationOnAWorkspace();
+   const { i18n } = useLingui();
+ 
+diff --git a/packages/twenty-front/src/modules/ofis/OfisEmbed.tsx b/packages/twenty-front/src/modules/ofis/OfisEmbed.tsx
+new file mode 100644
+index 00000000..ebd107df
+--- /dev/null
++++ b/packages/twenty-front/src/modules/ofis/OfisEmbed.tsx
+@@ -0,0 +1,160 @@
++import { useEffect } from 'react';
++import { useLocation, useNavigate } from 'react-router-dom';
++import { isDefined } from 'twenty-shared/utils';
++
++export type OfisCrmTarget =
++  | 'people'
++  | 'companies'
++  | 'opportunities'
++  | 'tasks'
++  | 'notes'
++  | 'settings';
++
++const PATHS: Record<OfisCrmTarget, string> = {
++  people: '/objects/people',
++  companies: '/objects/companies',
++  opportunities: '/objects/opportunities',
++  tasks: '/objects/tasks',
++  notes: '/objects/notes',
++  settings: '/settings/profile',
++};
++
++/**
++ * Security invariant: the server lets only Ofis frame this app (workspace.allowedEmbeddingOrigins), so a parent on
++ * another origin is Ofis. Messages go to that origin only, and only that origin's window is heard.
++ *
++ * Wire contract with Ofis, through postMessage. To Ofis: `{ type: "ofis:location", target }`. From Ofis:
++ * `{ type: "ofis:navigate", target }` and `{ type: "ofis:ready" }`, answered with the current location.
++ */
++const PARENT_KEY = 'ofis-parent-origin';
++
++const remembered = (): string | null => {
++  try {
++    return window.sessionStorage.getItem(PARENT_KEY);
++  } catch {
++    return null;
++  }
++};
++
++const remember = (origin: string) => {
++  try {
++    window.sessionStorage.setItem(PARENT_KEY, origin);
++  } catch {
++    return;
++  }
++};
++
++/** Firefox has no ancestorOrigins and the referrer is Ofis's only on the first load, so the origin is kept for the frame's session. */
++const ofisParentOrigin = (): string | null => {
++  if (typeof window === 'undefined' || window.self === window.top) {
++    return null;
++  }
++
++  const ancestor = window.location.ancestorOrigins?.[0];
++  const referrer = URL.canParse(document.referrer)
++    ? new URL(document.referrer).origin
++    : null;
++  const candidate = [ancestor, referrer, remembered()].find(
++    (origin): origin is string =>
++      typeof origin === 'string' && origin !== window.location.origin,
++  );
++
++  if (candidate === undefined) {
++    return null;
++  }
++
++  remember(candidate);
++
++  return candidate;
++};
++
++export const OFIS_PARENT_ORIGIN = ofisParentOrigin();
++export const OFIS_EMBEDDED = OFIS_PARENT_ORIGIN !== null;
++
++const RECORD_TARGETS: Record<string, OfisCrmTarget> = {
++  person: 'people',
++  company: 'companies',
++  opportunity: 'opportunities',
++  task: 'tasks',
++  note: 'notes',
++};
++
++export const ofisTargetOf = (pathname: string): OfisCrmTarget | null => {
++  if (pathname.startsWith('/settings')) {
++    return 'settings';
++  }
++
++  const record = /^\/object\/([a-z]+)\//.exec(pathname)?.[1];
++
++  if (isDefined(record) && Object.hasOwn(RECORD_TARGETS, record)) {
++    return RECORD_TARGETS[record];
++  }
++
++  const found = (Object.keys(PATHS) as OfisCrmTarget[]).find(
++    (target) =>
++      target !== 'settings' &&
++      (pathname === PATHS[target] || pathname.startsWith(`${PATHS[target]}/`)),
++  );
++
++  return found ?? null;
++};
++
++const isTarget = (value: unknown): value is OfisCrmTarget =>
++  typeof value === 'string' && Object.hasOwn(PATHS, value);
++
++export const OfisEmbedBridge = () => {
++  const navigate = useNavigate();
++  const { pathname } = useLocation();
++
++  useEffect(() => {
++    if (OFIS_PARENT_ORIGIN === null) {
++      return;
++    }
++
++    window.parent.postMessage(
++      { type: 'ofis:location', target: ofisTargetOf(pathname) },
++      OFIS_PARENT_ORIGIN,
++    );
++  }, [pathname]);
++
++  useEffect(() => {
++    if (OFIS_PARENT_ORIGIN === null) {
++      return;
++    }
++
++    const onMessage = (event: MessageEvent) => {
++      if (
++        event.origin !== OFIS_PARENT_ORIGIN ||
++        event.source !== window.parent ||
++        typeof event.data !== 'object' ||
++        event.data === null
++      ) {
++        return;
++      }
++
++      const { type, target } = event.data as {
++        type?: unknown;
++        target?: unknown;
++      };
++
++      if (type === 'ofis:ready') {
++        window.parent.postMessage(
++          { type: 'ofis:location', target: ofisTargetOf(window.location.pathname) },
++          OFIS_PARENT_ORIGIN,
++        );
++
++        return;
++      }
++
++      if (type === 'ofis:navigate' && isTarget(target)) {
++        navigate(PATHS[target]);
++      }
++    };
++
++    window.addEventListener('message', onMessage);
++
++    return () => window.removeEventListener('message', onMessage);
++  }, [navigate]);
++
++  return null;
++};
+diff --git a/packages/twenty-front/src/modules/settings/components/SettingsEnterpriseFeatureGateCard.tsx b/packages/twenty-front/src/modules/settings/components/SettingsEnterpriseFeatureGateCard.tsx
+index 9305d5ea..0db1c992 100644
+--- a/packages/twenty-front/src/modules/settings/components/SettingsEnterpriseFeatureGateCard.tsx
++++ b/packages/twenty-front/src/modules/settings/components/SettingsEnterpriseFeatureGateCard.tsx
+@@ -17,6 +17,7 @@ export const SettingsEnterpriseFeatureGateCard = ({
+   description: string;
+   buttonTitle: string;
+ }) => {
++  return null;
+   const currentUser = useAtomStateValue(currentUserState);
+   const billing = useAtomStateValue(billingState);
+   const navigateSettings = useNavigateSettings();
+diff --git a/packages/twenty-front/src/modules/settings/hooks/useSettingsNavigationItems.tsx b/packages/twenty-front/src/modules/settings/hooks/useSettingsNavigationItems.tsx
+index 59bd06e1..18fdb5aa 100644
+--- a/packages/twenty-front/src/modules/settings/hooks/useSettingsNavigationItems.tsx
++++ b/packages/twenty-front/src/modules/settings/hooks/useSettingsNavigationItems.tsx
+@@ -115,7 +115,7 @@ const useSettingsNavigationItems = (): SettingsNavigationSection[] => {
+           label: t`Members`,
+           path: SettingsPath.WorkspaceMembersPage,
+           Icon: IconUsers,
+-          isHidden: !permissionFlagMap[PermissionFlagType.WORKSPACE_MEMBERS],
++          isHidden: true,
+         },
+         {
+           label: t`Billing`,
+@@ -128,8 +128,7 @@ const useSettingsNavigationItems = (): SettingsNavigationSection[] => {
+           label: t`Developers`,
+           path: SettingsPath.Developers,
+           Icon: IconCode,
+-          isHidden:
+-            !permissionFlagMap[PermissionFlagType.API_KEYS_AND_WEBHOOKS],
++          isHidden: true,
+         },
+         // TODO: Re-enable when integrations page is ready
+         // {
+@@ -142,7 +141,7 @@ const useSettingsNavigationItems = (): SettingsNavigationSection[] => {
+           label: t`Apps`,
+           path: SettingsPath.Applications,
+           Icon: IconApps,
+-          isHidden: !permissionFlagMap[PermissionFlagType.APPLICATIONS],
++          isHidden: true,
+         },
+         {
+           label: t`AI`,
+@@ -171,13 +170,13 @@ const useSettingsNavigationItems = (): SettingsNavigationSection[] => {
+           label: t`Community`,
+           path: SettingsPath.Community,
+           Icon: IconUsers,
+-          isHidden: !permissionFlagMap[PermissionFlagType.WORKSPACE],
++          isHidden: true,
+         },
+         {
+           label: t`Support`,
+           onClick: () => window.FrontChat?.('show'),
+           Icon: IconMessage,
+-          isHidden: !isSupportChatConfigured,
++          isHidden: true,
+         },
+         {
+           label: t`Documentation`,
+@@ -186,12 +185,14 @@ const useSettingsNavigationItems = (): SettingsNavigationSection[] => {
+               getDocumentationUrl({ locale: currentWorkspaceMember?.locale }),
+             ),
+           Icon: IconHelpCircle,
++          isHidden: true,
+         },
+         {
+           label: t`Logout`,
+           onClick: signOut,
+           Icon: IconDoorEnter,
+           matchSubPages: false,
++          isHidden: true,
+         },
+       ],
+     },
+diff --git a/packages/twenty-front/src/modules/ui/navigation/navigation-drawer/constants/DefaultWorkspaceLogo.ts b/packages/twenty-front/src/modules/ui/navigation/navigation-drawer/constants/DefaultWorkspaceLogo.ts
+index 7428bf82..30d85250 100644
+--- a/packages/twenty-front/src/modules/ui/navigation/navigation-drawer/constants/DefaultWorkspaceLogo.ts
++++ b/packages/twenty-front/src/modules/ui/navigation/navigation-drawer/constants/DefaultWorkspaceLogo.ts
+@@ -1,2 +1,2 @@
+ export const DEFAULT_WORKSPACE_LOGO =
+-  'https://twentyhq.github.io/placeholder-images/workspaces/twenty-logo.png';
++  '/images/icons/android/android-launchericon-192-192.png';
+diff --git a/packages/twenty-server/src/engine/api/mcp/constants/mcp-server-info.constant.ts b/packages/twenty-server/src/engine/api/mcp/constants/mcp-server-info.constant.ts
+index db9fffb5..3e05db34 100644
+--- a/packages/twenty-server/src/engine/api/mcp/constants/mcp-server-info.constant.ts
++++ b/packages/twenty-server/src/engine/api/mcp/constants/mcp-server-info.constant.ts
+@@ -1,4 +1,4 @@
+ export const MCP_SERVER_INFO = {
+-  name: 'Twenty MCP Server',
++  name: 'Ofis CRM MCP Server',
+   version: '0.1.0',
+ };
+diff --git a/packages/twenty-server/src/engine/core-modules/auth/auth.module.ts b/packages/twenty-server/src/engine/core-modules/auth/auth.module.ts
+index 7d5f6ef5..f4abb31d 100644
+--- a/packages/twenty-server/src/engine/core-modules/auth/auth.module.ts
++++ b/packages/twenty-server/src/engine/core-modules/auth/auth.module.ts
+@@ -161,6 +161,7 @@ import { AuthService } from './services/auth.service';
+     AuthSsoService,
+   ],
+   exports: [
++    SignInUpService,
+     TokenModule,
+     CreateMessageChannelService,
+     CreateCalendarChannelService,
+diff --git a/packages/twenty-server/src/engine/core-modules/auth/services/sign-in-up.service.ts b/packages/twenty-server/src/engine/core-modules/auth/services/sign-in-up.service.ts
+index 3465a131..c5b615f8 100644
+--- a/packages/twenty-server/src/engine/core-modules/auth/services/sign-in-up.service.ts
++++ b/packages/twenty-server/src/engine/core-modules/auth/services/sign-in-up.service.ts
+@@ -694,6 +694,8 @@ export class SignInUpService {
+       displayName?: string;
+       subdomain?: string;
+       affiliatePartnerName?: string;
++      /** Security invariant: set only by OfisHandoffService, after it verified a token Ofis signed for one space. */
++      provisionedByOfis?: boolean;
+     },
+   ) {
+     const email =
+@@ -711,7 +713,9 @@ export class SignInUpService {
+       );
+     }
+ 
+-    await this.assertWorkspaceCreationAllowed(userData);
++    if (options?.provisionedByOfis !== true) {
++      await this.assertWorkspaceCreationAllowed(userData);
++    }
+ 
+     const displayName = options?.displayName?.trim();
+ 
+diff --git a/packages/twenty-server/src/engine/core-modules/core-engine.module.ts b/packages/twenty-server/src/engine/core-modules/core-engine.module.ts
+index aae0bcd5..7f691381 100644
+--- a/packages/twenty-server/src/engine/core-modules/core-engine.module.ts
++++ b/packages/twenty-server/src/engine/core-modules/core-engine.module.ts
+@@ -21,6 +21,7 @@ import { ConnectedAccountBillingNotificationModule } from 'src/engine/core-modul
+ import { PreInstalledAppsModule } from 'src/engine/core-modules/application/pre-installed-apps/pre-installed-apps.module';
+ import { ApprovedAccessDomainModule } from 'src/engine/core-modules/approved-access-domain/approved-access-domain.module';
+ import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
++import { OfisModule } from 'src/engine/core-modules/ofis/ofis.module';
+ import { BillingWebhookModule } from 'src/engine/core-modules/billing-webhook/billing-webhook.module';
+ import { AppBillingModule } from 'src/engine/core-modules/billing/app-billing/app-billing.module';
+ import { BillingModule } from 'src/engine/core-modules/billing/billing.module';
+@@ -97,6 +98,7 @@ import { StoredFormulaFieldModule } from 'src/engine/core-modules/stored-formula
+     TwentyConfigModule.forRoot(),
+     HealthModule,
+     AuthModule,
++    OfisModule,
+     BillingModule,
+     BillingWebhookModule,
+     UsageModule,
+diff --git a/packages/twenty-server/src/engine/core-modules/ofis/ofis-bot-key.service.ts b/packages/twenty-server/src/engine/core-modules/ofis/ofis-bot-key.service.ts
+new file mode 100644
+index 00000000..e717402b
+--- /dev/null
++++ b/packages/twenty-server/src/engine/core-modules/ofis/ofis-bot-key.service.ts
+@@ -0,0 +1,274 @@
++import { Injectable, Logger } from '@nestjs/common';
++import { InjectRepository } from '@nestjs/typeorm';
++
++import { IsNull, Repository } from 'typeorm';
++import { isDefined } from 'twenty-shared/utils';
++
++import { ApiKeyRoleService } from 'src/engine/core-modules/api-key/services/api-key-role.service';
++import { ApiKeyService } from 'src/engine/core-modules/api-key/services/api-key.service';
++import { ApplicationService } from 'src/engine/core-modules/application/application.service';
++import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
++import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
++import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
++import {
++  KeyValuePairEntity,
++  KeyValuePairType,
++} from 'src/engine/core-modules/key-value-pair/key-value-pair.entity';
++import {
++  OFIS_CLOCK_SKEW_S,
++  OFIS_TOKEN_MAX_AGE_S,
++  ofisBotRoleIsSafe,
++  ofisSpaceTag,
++} from 'src/engine/core-modules/ofis/ofis-token.util';
++import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
++import { RoleService } from 'src/engine/metadata-modules/role/role.service';
++
++const SPACE_KEY_PREFIX = 'OFIS_SPACE:';
++const BOT_KEY = 'OFIS_BOT_KEY';
++const BOT_ROLE_LABEL = 'Ofis bots';
++const TOKEN_LIFETIME_MS = 5 * 60 * 1000;
++const SETUP_LOCK_MS = 60 * 1000;
++const GRANT_MEMORY_MS = (OFIS_TOKEN_MAX_AGE_S + 2 * OFIS_CLOCK_SKEW_S + 60) * 1000;
++const FAR_FUTURE = new Date('2100-01-01T00:00:00Z');
++
++type BotKey = { apiKeyId: string; roleId: string };
++export type OfisBotToken = { ok: true; token: string } | { ok: false; reason: 'busy' };
++
++export class OfisBotRoleChanged extends Error {}
++
++const BOT_ROLE_INPUT = {
++  label: BOT_ROLE_LABEL,
++  description: 'The bots of this Ofis space: they read, create and update records, and delete none.',
++  icon: 'IconRobot',
++  canUpdateAllSettings: false,
++  canAccessAllTools: false,
++  canAccessAllAgentChatChannels: false,
++  canReadAllObjectRecords: true,
++  canUpdateAllObjectRecords: true,
++  canSoftDeleteAllObjectRecords: false,
++  canDestroyAllObjectRecords: false,
++  canBeAssignedToUsers: false,
++  canBeAssignedToAgents: false,
++  canBeAssignedToApiKeys: true,
++};
++
++/**
++ * The key a space's bots reach the CRM with. Security invariant: its role reads, creates and updates records but deletes
++ * none, changes no settings and holds no action tool, checked on every call. One key per workspace, minted for five
++ * minutes at a time; a key or role an admin removed is made again.
++ */
++@Injectable()
++export class OfisBotKeyService {
++  private readonly logger = new Logger(OfisBotKeyService.name);
++
++  constructor(
++    @InjectRepository(KeyValuePairEntity)
++    private readonly keyValuePairRepository: Repository<KeyValuePairEntity>,
++    @InjectRepository(WorkspaceEntity)
++    private readonly workspaceRepository: Repository<WorkspaceEntity>,
++    @InjectCacheStorage(CacheStorageNamespace.EngineAuthSession)
++    private readonly cacheStorage: CacheStorageService,
++    private readonly apiKeyService: ApiKeyService,
++    private readonly apiKeyRoleService: ApiKeyRoleService,
++    private readonly applicationService: ApplicationService,
++    private readonly roleService: RoleService,
++  ) {}
++
++  /** Ofis signs one grant per call, so a grant seen twice is a replay. */
++  async firstUse(jti: string): Promise<boolean> {
++    return this.cacheStorage.setIfAbsent(`ofis-mcp:${jti}`, 1, GRANT_MEMORY_MS);
++  }
++
++  /** The space's workspace, only once someone has opened the CRM from Ofis: bots never create one. */
++  async workspaceOf(
++    master: string,
++    spaceId: string,
++  ): Promise<WorkspaceEntity | undefined> {
++    const mapping = await this.keyValuePairRepository.findOne({
++      where: {
++        key: `${SPACE_KEY_PREFIX}${ofisSpaceTag(master, spaceId)}`,
++        userId: IsNull(),
++        applicationId: IsNull(),
++        type: KeyValuePairType.USER_VARIABLE,
++      },
++      order: { createdAt: 'ASC' },
++    });
++
++    if (!isDefined(mapping?.workspaceId)) {
++      return undefined;
++    }
++
++    return (
++      (await this.workspaceRepository.findOne({
++        where: { id: mapping.workspaceId },
++      })) ?? undefined
++    );
++  }
++
++  async token(workspace: WorkspaceEntity): Promise<OfisBotToken> {
++    const key = (await this.usableKey(workspace.id)) ?? (await this.createKey(workspace));
++
++    if (key === 'busy') {
++      return { ok: false, reason: 'busy' };
++    }
++
++    const minted = await this.apiKeyService.generateApiKeyToken(
++      workspace.id,
++      key.apiKeyId,
++      new Date(Date.now() + TOKEN_LIFETIME_MS),
++    );
++
++    if (!isDefined(minted)) {
++      throw new Error(`no token for the Ofis bots key of workspace ${workspace.id}`);
++    }
++
++    return { ok: true, token: minted.token };
++  }
++
++  private async mapping(workspaceId: string) {
++    return this.keyValuePairRepository.findOne({
++      where: {
++        key: BOT_KEY,
++        workspaceId,
++        userId: IsNull(),
++        applicationId: IsNull(),
++        type: KeyValuePairType.USER_VARIABLE,
++      },
++      order: { createdAt: 'ASC' },
++    });
++  }
++
++  /** The stored key while it still works under its own safe role; a gone key forgets the mapping so it is made again. */
++  private async usableKey(workspaceId: string): Promise<BotKey | undefined> {
++    const row = await this.mapping(workspaceId);
++    const value = row?.value as unknown as Partial<BotKey> | undefined;
++
++    if (!row || typeof value?.apiKeyId !== 'string' || typeof value.roleId !== 'string') {
++      return undefined;
++    }
++
++    const apiKey = await this.apiKeyService.findById(value.apiKeyId, workspaceId);
++    const role = await this.roleService.getRoleById(value.roleId, workspaceId);
++    const usable =
++      isDefined(apiKey) &&
++      !isDefined(apiKey.revokedAt) &&
++      new Date(apiKey.expiresAt).getTime() > Date.now() &&
++      isDefined(role);
++
++    if (!usable) {
++      this.logger.warn(`the Ofis bots key of workspace ${workspaceId} is gone: making it again`);
++      await this.keyValuePairRepository.delete({ id: row.id });
++      if (isDefined(apiKey) && !isDefined(apiKey.revokedAt)) {
++        await this.apiKeyService.revoke(apiKey.id, workspaceId);
++      }
++
++      return undefined;
++    }
++
++    const roleOfKey = await this.apiKeyRoleService.getRoleIdForApiKeyId(
++      value.apiKeyId,
++      workspaceId,
++    );
++
++    if (roleOfKey !== value.roleId || !ofisBotRoleIsSafe(role)) {
++      throw new OfisBotRoleChanged(
++        `the Ofis bots key of workspace ${workspaceId} no longer has its safe role`,
++      );
++    }
++
++    return { apiKeyId: value.apiKeyId, roleId: value.roleId };
++  }
++
++  private async botRole(workspace: WorkspaceEntity) {
++    const existing = (await this.roleService.getWorkspaceRoles(workspace.id)).find(
++      (role) => role.label === BOT_ROLE_LABEL,
++    );
++
++    if (isDefined(existing)) {
++      if (!ofisBotRoleIsSafe(existing)) {
++        throw new OfisBotRoleChanged(
++          `a role named "${BOT_ROLE_LABEL}" in workspace ${workspace.id} has more rights than the bots may hold`,
++        );
++      }
++
++      return { role: existing, made: false };
++    }
++
++    const { workspaceCustomFlatApplication } =
++      await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
++        { workspaceId: workspace.id },
++      );
++    const role = await this.roleService.createRole({
++      workspaceId: workspace.id,
++      ownerFlatApplication: workspaceCustomFlatApplication,
++      input: BOT_ROLE_INPUT,
++    });
++
++    return { role, made: true, owner: workspaceCustomFlatApplication };
++  }
++
++  private async createKey(workspace: WorkspaceEntity): Promise<BotKey | 'busy'> {
++    const lock = `ofis-bot-key:${workspace.id}`;
++
++    if (!(await this.cacheStorage.setIfAbsent(lock, 1, SETUP_LOCK_MS))) {
++      return 'busy';
++    }
++
++    try {
++      const again = await this.usableKey(workspace.id);
++
++      if (isDefined(again)) {
++        return again;
++      }
++
++      const bot = await this.botRole(workspace);
++      let apiKeyId: string | undefined;
++
++      try {
++        const apiKey = await this.apiKeyService.create({
++          name: BOT_ROLE_LABEL,
++          expiresAt: FAR_FUTURE,
++          revokedAt: null,
++          roleId: bot.role.id,
++          workspaceId: workspace.id,
++        });
++
++        apiKeyId = apiKey.id;
++        const key = { apiKeyId: apiKey.id, roleId: bot.role.id };
++
++        await this.keyValuePairRepository.save(
++          this.keyValuePairRepository.create({
++            key: BOT_KEY,
++            value: key as unknown as JSON,
++            workspaceId: workspace.id,
++            userId: null,
++            type: KeyValuePairType.USER_VARIABLE,
++          }),
++        );
++        this.logger.log(`made the Ofis bots key of workspace ${workspace.id}`);
++
++        return key;
++      } catch (error) {
++        if (isDefined(apiKeyId)) {
++          await this.apiKeyService.revoke(apiKeyId, workspace.id);
++        }
++        if (bot.made) {
++          await this.roleService.deleteRole({
++            roleId: bot.role.id,
++            workspaceId: workspace.id,
++            ownerFlatApplication: bot.owner,
++          });
++        }
++        throw error;
++      }
++    } finally {
++      try {
++        await this.cacheStorage.del(lock);
++      } catch (error) {
++        this.logger.error(
++          `could not release ${lock}: ${error instanceof Error ? error.message : String(error)}`,
++        );
++      }
++    }
++  }
++}
+diff --git a/packages/twenty-server/src/engine/core-modules/ofis/ofis-handoff.controller.ts b/packages/twenty-server/src/engine/core-modules/ofis/ofis-handoff.controller.ts
+new file mode 100644
+index 00000000..36781617
+--- /dev/null
++++ b/packages/twenty-server/src/engine/core-modules/ofis/ofis-handoff.controller.ts
+@@ -0,0 +1,276 @@
++import {
++  Body,
++  Controller,
++  Get,
++  Logger,
++  Post,
++  Query,
++  Req,
++  Res,
++  UseGuards,
++} from '@nestjs/common';
++
++import { Request, Response } from 'express';
++import { ApiPath } from 'twenty-shared/types';
++
++import { OfisHandoffService } from 'src/engine/core-modules/ofis/ofis-handoff.service';
++import {
++  type OfisHandoff,
++  type OfisRefusal,
++  ofisFrameAncestors,
++  ofisHandoffMaster,
++  verifyOfisHandoff,
++} from 'src/engine/core-modules/ofis/ofis-token.util';
++import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
++import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
++import { PublicEndpointGuard } from 'src/engine/guards/public-endpoint.guard';
++
++type Message = readonly [french: string, english: string];
++
++const CHECK_FAILED: Message = [
++  "Ce lien n'a pas pu être vérifié. Demandez à l'administrateur de votre Ofis.",
++  'This link could not be checked. Ask your Ofis administrator.',
++];
++const REFUSALS: Record<OfisRefusal, Message> = {
++  expired: [
++    'Ce lien a expiré. Ouvrez-le à nouveau depuis Ofis.',
++    'This link has expired. Open it again from Ofis.',
++  ],
++  'not-yet-valid': [
++    "Ce lien n'est pas encore valable : les horloges d'Ofis et de ce service ne sont pas d'accord.",
++    'This link is not valid yet: the clocks of Ofis and this service disagree.',
++  ],
++  'too-long-lived': CHECK_FAILED,
++  'bad-signature': CHECK_FAILED,
++  malformed: CHECK_FAILED,
++};
++const OUTCOMES = {
++  used: [
++    'Ce lien a déjà servi. Ouvrez-le à nouveau depuis Ofis.',
++    'This link was already used. Open it again from Ofis.',
++  ],
++  busy: [
++    "L'espace est en cours de préparation. Réessayez dans une minute.",
++    'The space is being prepared. Try again in a minute.',
++  ],
++  refused: [
++    'Ce compte ne peut pas ouvrir le CRM.',
++    'This account cannot open the CRM.',
++  ],
++  off: [
++    "Le CRM ne s'ouvre pas depuis Ofis ici.",
++    'The CRM does not open from Ofis here.',
++  ],
++  failed: [
++    "L'ouverture depuis Ofis a échoué. Réessayez depuis Ofis.",
++    'Opening from Ofis failed. Try again from Ofis.',
++  ],
++  origin: ['Ouvrez cette page depuis Ofis.', 'Open this page from Ofis.'],
++  'owner-first': [
++    "Le propriétaire ou un administrateur de l'espace doit ouvrir le CRM une première fois.",
++    "The space's owner or an admin must open the CRM once first.",
++  ],
++  'single-space': [
++    'Ce CRM sert déjà un autre espace. Demandez à la personne qui gère Ofis.',
++    'This CRM already serves another space. Ask the person who runs Ofis.',
++  ],
++} as const satisfies Record<string, Message>;
++
++const STATUS: Record<keyof typeof OUTCOMES, number> = {
++  used: 401,
++  busy: 503,
++  refused: 403,
++  off: 404,
++  failed: 500,
++  origin: 403,
++  'owner-first': 403,
++  'single-space': 409,
++};
++
++const escapeHtml = (text: string) =>
++  text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
++
++@Controller(`${ApiPath.Auth}/ofis`)
++@UseGuards(PublicEndpointGuard, NoPermissionGuard)
++export class OfisHandoffController {
++  private readonly logger = new Logger(OfisHandoffController.name);
++
++  constructor(
++    private readonly ofisHandoffService: OfisHandoffService,
++    private readonly twentyConfigService: TwentyConfigService,
++  ) {}
++
++  /** Security invariant: outside Ofis's own frame the person confirms the space and account first, by a same-origin POST from this page, so a link sent to someone else never signs them into the sender's space. */
++  @Get('handoff')
++  async handoff(
++    @Query('token') token: unknown,
++    @Query('to') to: unknown,
++    @Req() request: Request,
++    @Res() response: Response,
++  ) {
++    const raw = typeof token === 'string' ? token : '';
++    const handoff = this.verify(raw, response);
++
++    if (!handoff) {
++      return;
++    }
++
++    if (!this.framedByOfis(request)) {
++      this.page(response, 200, this.confirmation(handoff.value, raw, to));
++
++      return;
++    }
++
++    await this.open(handoff.master, handoff.value, to, response);
++  }
++
++  @Post('handoff')
++  async confirm(
++    @Body() body: { token?: unknown; to?: unknown },
++    @Req() request: Request,
++    @Res() response: Response,
++  ) {
++    if (!this.sameOrigin(request)) {
++      this.message(response, 'origin');
++
++      return;
++    }
++
++    const handoff = this.verify(
++      typeof body?.token === 'string' ? body.token : '',
++      response,
++    );
++
++    if (handoff) {
++      await this.open(handoff.master, handoff.value, body.to, response);
++    }
++  }
++
++  private verify(
++    token: string,
++    response: Response,
++  ): { master: string; value: OfisHandoff } | undefined {
++    const master = ofisHandoffMaster();
++
++    if (!master) {
++      this.message(response, 'off');
++
++      return undefined;
++    }
++
++    const verdict = verifyOfisHandoff(
++      master,
++      token,
++      Math.floor(Date.now() / 1000),
++    );
++
++    if (!verdict.ok) {
++      this.logger.warn(`refused ${verdict.refusal}`);
++      this.page(response, 401, this.paragraphs(REFUSALS[verdict.refusal]));
++
++      return undefined;
++    }
++
++    return { master, value: verdict.handoff };
++  }
++
++  private async open(
++    master: string,
++    handoff: OfisHandoff,
++    to: unknown,
++    response: Response,
++  ) {
++    try {
++      const opening = await this.ofisHandoffService.open(master, handoff, to);
++
++      if (opening.kind === 'redirect') {
++        response.setHeader('Cache-Control', 'no-store');
++        response.redirect(302, opening.url);
++
++        return;
++      }
++
++      this.message(response, opening.kind);
++    } catch (error) {
++      this.logger.error(
++        `opening space=${handoff.space.id} failed`,
++        error instanceof Error ? error.stack : String(error),
++      );
++      this.message(response, 'failed');
++    }
++  }
++
++  private framedByOfis(request: Request): boolean {
++    if (request.get('sec-fetch-dest') !== 'iframe') {
++      return false;
++    }
++
++    const referer = request.get('referer');
++
++    return Boolean(
++      referer &&
++        URL.canParse(referer) &&
++        ofisFrameAncestors().includes(new URL(referer).origin),
++    );
++  }
++
++  private sameOrigin(request: Request): boolean {
++    const own = this.twentyConfigService.get('SERVER_URL');
++    const origin = request.get('origin');
++
++    return Boolean(
++      own && origin && URL.canParse(own) && origin === new URL(own).origin,
++    );
++  }
++
++  private confirmation(handoff: OfisHandoff, token: string, to: unknown) {
++    const space = escapeHtml(handoff.space.name);
++    const email = escapeHtml(handoff.email);
++    const destination =
++      typeof to === 'string' && to.length <= 2048
++        ? `<input type="hidden" name="to" value="${escapeHtml(to)}">`
++        : '';
++
++    return (
++      `<p>Ouvrir l'espace <strong>${space}</strong> avec le compte <strong>${email}</strong> ?</p>` +
++      `<p lang="en">Open the space ${space} as ${email}?</p>` +
++      `<form method="post" action="/${ApiPath.Auth}/ofis/handoff">` +
++      `<input type="hidden" name="token" value="${escapeHtml(token)}">${destination}` +
++      '<button type="submit">Ouvrir · Open</button></form>'
++    );
++  }
++
++  private paragraphs([french, english]: Message) {
++    return `<p>${escapeHtml(french)}</p><p lang="en">${escapeHtml(english)}</p>`;
++  }
++
++  private message(response: Response, kind: keyof typeof OUTCOMES) {
++    this.page(response, STATUS[kind], this.paragraphs(OUTCOMES[kind]));
++  }
++
++  private page(response: Response, status: number, body: string) {
++    const ancestors = ofisFrameAncestors().join(' ');
++    const serverUrl = this.twentyConfigService.get('SERVER_URL');
++    const workspaces = URL.canParse(serverUrl)
++      ? ` https://*.${new URL(serverUrl).host}`
++      : '';
++
++    response
++      .status(status)
++      .setHeader('Cache-Control', 'no-store')
++      .setHeader('X-Content-Type-Options', 'nosniff')
++      .setHeader('Referrer-Policy', 'no-referrer')
++      .setHeader(
++        'Content-Security-Policy',
++        `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'${workspaces}; frame-ancestors ${ancestors || "'none'"}`,
++      )
++      .type('html')
++      .send(
++        '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
++          '<title>Ofis CRM</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;' +
++          'background:#f7f7f8;color:#1d1d1f}main{max-width:26rem;padding:2rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}' +
++          'button{font:inherit;padding:.6rem 1.2rem;border-radius:999px;border:0;background:#1084fe;color:#fff;cursor:pointer}</style></head>' +
++          `<body><main><h1>Ofis CRM</h1>${body}</main></body></html>`,
++      );
++  }
++}
+diff --git a/packages/twenty-server/src/engine/core-modules/ofis/ofis-handoff.service.ts b/packages/twenty-server/src/engine/core-modules/ofis/ofis-handoff.service.ts
+new file mode 100644
+index 00000000..6d1505bd
+--- /dev/null
++++ b/packages/twenty-server/src/engine/core-modules/ofis/ofis-handoff.service.ts
+@@ -0,0 +1,509 @@
++import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
++import { InjectRepository } from '@nestjs/typeorm';
++
++import { IsNull, Repository } from 'typeorm';
++import { AppPath } from 'twenty-shared/types';
++import { isDefined } from 'twenty-shared/utils';
++import { WorkspaceActivationStatus } from 'twenty-shared/workspace';
++
++import { AUTH_CONTEXT_USER_SELECT_FIELDS } from 'src/engine/core-modules/auth/constants/auth-context-user-select-fields.constant';
++import { CoreEntityCacheService } from 'src/engine/core-entity-cache/services/core-entity-cache.service';
++import { SignInUpService } from 'src/engine/core-modules/auth/services/sign-in-up.service';
++import { type AuthContextUser } from 'src/engine/core-modules/auth/types/auth-context.type';
++import { LoginTokenService } from 'src/engine/core-modules/auth/token/services/login-token.service';
++import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
++import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
++import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
++import { WorkspaceDomainsService } from 'src/engine/core-modules/domain/workspace-domains/services/workspace-domains.service';
++import {
++  KeyValuePairEntity,
++  KeyValuePairType,
++} from 'src/engine/core-modules/key-value-pair/key-value-pair.entity';
++import {
++  OFIS_CLOCK_SKEW_S,
++  OFIS_TOKEN_MAX_AGE_S,
++  type OfisHandoff,
++  ofisAccountEmail,
++  ofisFrameAncestors,
++  ofisHandoffMaster,
++  ofisSafeDestination,
++  ofisSpaceTag,
++  ofisWorkspaceSubdomain,
++} from 'src/engine/core-modules/ofis/ofis-token.util';
++import { OnboardingStepKeys } from 'src/engine/core-modules/onboarding/onboarding.service';
++import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
++import { UserVarsService } from 'src/engine/core-modules/user/user-vars/services/user-vars.service';
++import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
++import { UserEntity } from 'src/engine/core-modules/user/user.entity';
++import { WorkspaceService } from 'src/engine/core-modules/workspace/services/workspace.service';
++import { AuthProviderEnum } from 'src/engine/core-modules/workspace/types/workspace.type';
++import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
++import { ADMIN_ROLE_UNIVERSAL_IDENTIFIER } from 'src/engine/metadata-modules/role/constants/admin-role-universal-identifier.constant';
++import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
++import { RoleAssignmentWriteService } from 'src/engine/permissions/role-assignment/role-assignment-write.service';
++
++export type OfisOpening =
++  | { kind: 'redirect'; url: string }
++  | { kind: 'used' | 'busy' | 'refused' | 'owner-first' | 'single-space' };
++
++type WorkspaceOutcome =
++  | { workspace: WorkspaceEntity }
++  | { refusal: 'busy' | 'owner-first' | 'single-space' };
++
++const SPACE_KEY_PREFIX = 'OFIS_SPACE:';
++const ACCOUNT_KEY = 'OFIS_ACCOUNT';
++const CREATION_LOCK_MS = 10 * 60 * 1000;
++const REPLAY_MARGIN_S = 60;
++const ONBOARDING_KEYS = [
++  OnboardingStepKeys.ONBOARDING_CREATE_PROFILE_PENDING,
++  OnboardingStepKeys.ONBOARDING_CONNECT_ACCOUNT_PENDING,
++  OnboardingStepKeys.ONBOARDING_INVITE_TEAM_PENDING,
++];
++
++const authContextUserOf = (user: UserEntity): AuthContextUser =>
++  Object.fromEntries(
++    AUTH_CONTEXT_USER_SELECT_FIELDS.map((field) => [field, user[field]]),
++  ) as unknown as AuthContextUser;
++
++class OfisRoleNotApplied extends Error {}
++
++@Injectable()
++export class OfisHandoffService implements OnModuleInit {
++  private readonly logger = new Logger(OfisHandoffService.name);
++
++  constructor(
++    @InjectRepository(UserEntity)
++    private readonly userRepository: Repository<UserEntity>,
++    @InjectRepository(WorkspaceEntity)
++    private readonly workspaceRepository: Repository<WorkspaceEntity>,
++    @InjectRepository(UserWorkspaceEntity)
++    private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
++    @InjectRepository(RoleEntity)
++    private readonly roleRepository: Repository<RoleEntity>,
++    @InjectRepository(KeyValuePairEntity)
++    private readonly keyValuePairRepository: Repository<KeyValuePairEntity>,
++    @InjectCacheStorage(CacheStorageNamespace.EngineAuthSession)
++    private readonly cacheStorage: CacheStorageService,
++    private readonly signInUpService: SignInUpService,
++    private readonly workspaceService: WorkspaceService,
++    private readonly loginTokenService: LoginTokenService,
++    private readonly workspaceDomainsService: WorkspaceDomainsService,
++    private readonly userVarsService: UserVarsService,
++    private readonly roleAssignmentWriteService: RoleAssignmentWriteService,
++    private readonly coreEntityCacheService: CoreEntityCacheService,
++    private readonly twentyConfigService: TwentyConfigService,
++  ) {}
++
++  onModuleInit() {
++    const master = ofisHandoffMaster();
++
++    if (master === null) {
++      this.logger.log('opening from Ofis is off: OFIS_HANDOFF_MASTER is not set');
++
++      return;
++    }
++
++    if (master === '') {
++      this.logger.error('opening from Ofis is off: OFIS_HANDOFF_MASTER is shorter than 32 characters');
++    }
++
++    if (ofisFrameAncestors().length === 0) {
++      this.logger.error('OFIS_FRAME_ANCESTORS has no https origin: Ofis cannot show the CRM in its window');
++    }
++
++    if (!this.twentyConfigService.get('IS_MULTIWORKSPACE_ENABLED')) {
++      this.logger.warn('IS_MULTIWORKSPACE_ENABLED is off: this instance serves a single Ofis space');
++    }
++  }
++
++  async open(
++    master: string,
++    handoff: OfisHandoff,
++    to: unknown,
++  ): Promise<OfisOpening> {
++    const replayKey = `ofis-handoff:${handoff.jti}`;
++    const fresh = await this.cacheStorage.setIfAbsent(
++      replayKey,
++      handoff.space.id,
++      (OFIS_TOKEN_MAX_AGE_S + 2 * OFIS_CLOCK_SKEW_S + REPLAY_MARGIN_S) * 1000,
++    );
++
++    if (!fresh) {
++      this.logger.warn(`refused replayed space=${handoff.space.id}`);
++
++      return { kind: 'used' };
++    }
++
++    try {
++      const user = await this.accountFor(handoff);
++
++      if (!isDefined(user)) {
++        return { kind: 'refused' };
++      }
++
++      const outcome = await this.workspaceFor(master, handoff, user);
++
++      if ('refusal' in outcome) {
++        await this.release(replayKey);
++
++        return { kind: outcome.refusal };
++      }
++
++      const { workspace } = outcome;
++
++      await this.allowOfisFrame(workspace);
++      await this.joinWithRole(workspace, user, handoff);
++      await this.skipOnboarding(user, workspace);
++
++      const loginToken = await this.loginTokenService.generateLoginToken(
++        user.email,
++        workspace.id,
++        AuthProviderEnum.Password,
++      );
++      const returnToPath = ofisSafeDestination(to);
++      const url = this.workspaceDomainsService.buildWorkspaceURL({
++        workspace,
++        pathname: AppPath.Verify,
++        searchParams: {
++          loginToken: loginToken.token,
++          ...(isDefined(returnToPath) ? { returnToPath } : {}),
++        },
++      });
++
++      return { kind: 'redirect', url: url.toString() };
++    } catch (error) {
++      await this.release(replayKey);
++
++      if (error instanceof OfisRoleNotApplied) {
++        this.logger.error(error.message);
++
++        return { kind: 'refused' };
++      }
++
++      throw error;
++    }
++  }
++
++  private async release(key: string) {
++    try {
++      await this.cacheStorage.del(key);
++    } catch (error) {
++      this.logger.error(
++        `could not release ${key}: ${error instanceof Error ? error.message : String(error)}`,
++      );
++    }
++  }
++
++  /** Security invariant: only an account this code created is reused, so an account someone registered under the space's tagged address beforehand is never handed to the space. */
++  private async accountFor(
++    handoff: OfisHandoff,
++  ): Promise<UserEntity | undefined> {
++    const email = ofisAccountEmail(handoff.space.id, handoff.email);
++    const existing = await this.userRepository.findOne({ where: { email } });
++
++    if (isDefined(existing)) {
++      const madeByOfis = await this.keyValuePairRepository.exists({
++        where: {
++          key: ACCOUNT_KEY,
++          userId: existing.id,
++          workspaceId: IsNull(),
++          applicationId: IsNull(),
++          type: KeyValuePairType.USER_VARIABLE,
++        },
++      });
++
++      if (
++        !madeByOfis ||
++        existing.disabled ||
++        existing.canAccessFullAdminPanel ||
++        existing.canImpersonate
++      ) {
++        this.logger.error(
++          `refused space=${handoff.space.id}: the account at its address was not made by Ofis, is disabled or is a server admin`,
++        );
++
++        return undefined;
++      }
++
++      return existing;
++    }
++
++    const user = await this.userRepository.save(
++      this.userRepository.create({
++        email,
++        firstName: handoff.name || handoff.email.split('@')[0],
++        lastName: '',
++        locale: 'fr-FR',
++        isEmailVerified: true,
++        canAccessFullAdminPanel: false,
++        canImpersonate: false,
++      }),
++    );
++
++    await this.keyValuePairRepository.save(
++      this.keyValuePairRepository.create({
++        key: ACCOUNT_KEY,
++        value: { ofis: true } as unknown as JSON,
++        userId: user.id,
++        workspaceId: null,
++        type: KeyValuePairType.USER_VARIABLE,
++      }),
++    );
++
++    return user;
++  }
++
++  private async workspaceFor(
++    master: string,
++    handoff: OfisHandoff,
++    user: UserEntity,
++  ): Promise<WorkspaceOutcome> {
++    const key = `${SPACE_KEY_PREFIX}${ofisSpaceTag(master, handoff.space.id)}`;
++    const known = await this.knownWorkspace(key);
++
++    if (isDefined(known) && !this.isPending(known)) {
++      if (known.displayName !== handoff.space.name) {
++        await this.workspaceRepository.update(known.id, {
++          displayName: handoff.space.name,
++        });
++        await this.forget(known.id);
++        known.displayName = handoff.space.name;
++      }
++
++      return { workspace: known };
++    }
++
++    const lockKey = `ofis-workspace-creation:${key}`;
++
++    if (!(await this.cacheStorage.setIfAbsent(lockKey, 1, CREATION_LOCK_MS))) {
++      return { refusal: 'busy' };
++    }
++
++    try {
++      const pending =
++        known ?? (await this.adoptBySubdomain(master, handoff, key));
++
++      if (!isDefined(pending)) {
++        if (handoff.role === 'member') {
++          return { refusal: 'owner-first' };
++        }
++
++        if (
++          !this.twentyConfigService.get('IS_MULTIWORKSPACE_ENABLED') &&
++          (await this.workspaceRepository.count()) > 0
++        ) {
++          this.logger.error(
++            `refused space=${handoff.space.id}: this instance serves a single space without IS_MULTIWORKSPACE_ENABLED`,
++          );
++
++          return { refusal: 'single-space' };
++        }
++      }
++
++      const workspace =
++        pending ?? (await this.createWorkspace(master, handoff, user, key));
++
++      if (!this.isPending(workspace)) {
++        return { workspace };
++      }
++
++      try {
++        const active = await this.workspaceService.activateWorkspace(
++          authContextUserOf(user),
++          workspace,
++        );
++
++        if (!isDefined(active)) {
++          throw new Error(`workspace ${workspace.id} vanished during activation`);
++        }
++
++        return { workspace: active };
++      } catch (error) {
++        if (
++          error instanceof Error &&
++          error.message === 'Workspace is already being created'
++        ) {
++          this.logger.warn(`workspace ${workspace.id} is still being created`);
++
++          return { refusal: 'busy' };
++        }
++
++        throw error;
++      }
++    } finally {
++      await this.release(lockKey);
++    }
++  }
++
++  private isPending(workspace: WorkspaceEntity): boolean {
++    return (
++      workspace.activationStatus ===
++        WorkspaceActivationStatus.PENDING_CREATION ||
++      workspace.activationStatus === WorkspaceActivationStatus.ONGOING_CREATION
++    );
++  }
++
++  /** The subdomain is keyed by the master, so a workspace holding it was made by this code: one whose mapping was never written is adopted. */
++  private async adoptBySubdomain(
++    master: string,
++    handoff: OfisHandoff,
++    key: string,
++  ): Promise<WorkspaceEntity | undefined> {
++    const orphan = await this.workspaceRepository.findOne({
++      where: { subdomain: ofisWorkspaceSubdomain(master, handoff.space.id) },
++    });
++
++    if (!isDefined(orphan)) {
++      return undefined;
++    }
++
++    this.logger.warn(
++      `adopting workspace ${orphan.id} for space=${handoff.space.id}: its mapping was missing`,
++    );
++    await this.remember(key, orphan.id);
++
++    return orphan;
++  }
++
++  private async createWorkspace(
++    master: string,
++    handoff: OfisHandoff,
++    user: UserEntity,
++    key: string,
++  ): Promise<WorkspaceEntity> {
++    const { workspace } = await this.signInUpService.signUpOnNewWorkspace(
++      { type: 'existingUser', existingUser: user },
++      {
++        displayName: handoff.space.name,
++        subdomain: ofisWorkspaceSubdomain(master, handoff.space.id),
++        provisionedByOfis: true,
++      },
++    );
++
++    await this.remember(key, workspace.id);
++
++    return workspace;
++  }
++
++  private async remember(key: string, workspaceId: string) {
++    await this.keyValuePairRepository.save(
++      this.keyValuePairRepository.create({
++        key,
++        value: { ofisSpace: true } as unknown as JSON,
++        workspaceId,
++        userId: null,
++        type: KeyValuePairType.USER_VARIABLE,
++      }),
++    );
++  }
++
++  private async knownWorkspace(
++    key: string,
++  ): Promise<WorkspaceEntity | undefined> {
++    const mapping = await this.keyValuePairRepository.findOne({
++      where: {
++        key,
++        userId: IsNull(),
++        applicationId: IsNull(),
++        type: KeyValuePairType.USER_VARIABLE,
++      },
++      order: { createdAt: 'ASC' },
++    });
++
++    if (!isDefined(mapping?.workspaceId)) {
++      return undefined;
++    }
++
++    return (
++      (await this.workspaceRepository.findOne({
++        where: { id: mapping.workspaceId },
++      })) ?? undefined
++    );
++  }
++
++  private async forget(workspaceId: string) {
++    await this.coreEntityCacheService.invalidate('workspaceEntity', workspaceId);
++  }
++
++  private async allowOfisFrame(workspace: WorkspaceEntity) {
++    const origins = ofisFrameAncestors();
++    const current = workspace.allowedEmbeddingOrigins ?? [];
++
++    if (
++      origins.length === 0 ||
++      (origins.length === current.length &&
++        origins.every((origin) => current.includes(origin)))
++    ) {
++      return;
++    }
++
++    await this.workspaceRepository.update(workspace.id, {
++      allowedEmbeddingOrigins: origins,
++    });
++    await this.forget(workspace.id);
++  }
++
++  /** Security invariant: the person signs in only with the role Ofis gives them; a role that cannot be applied refuses the opening. */
++  private async joinWithRole(
++    workspace: WorkspaceEntity,
++    user: UserEntity,
++    handoff: OfisHandoff,
++  ) {
++    const roleId = await this.roleIdFor(workspace, handoff.role);
++    const membership = await this.userWorkspaceRepository.findOne({
++      where: { userId: user.id, workspaceId: workspace.id },
++    });
++
++    if (!isDefined(membership)) {
++      await this.signInUpService.signInUpOnExistingWorkspace({
++        workspace,
++        roleId,
++        userData: { type: 'existingUser', existingUser: user },
++      });
++
++      return;
++    }
++
++    try {
++      await this.roleAssignmentWriteService.assignRoleToUserWorkspaces({
++        workspaceId: workspace.id,
++        userWorkspaceIds: [membership.id],
++        roleId,
++      });
++    } catch (error) {
++      throw new OfisRoleNotApplied(
++        `refused space=${handoff.space.id}: role ${handoff.role} not applied in workspace=${workspace.id}: ${error instanceof Error ? error.message : String(error)}`,
++      );
++    }
++  }
++
++  private async roleIdFor(
++    workspace: WorkspaceEntity,
++    role: OfisHandoff['role'],
++  ): Promise<string> {
++    if (role === 'member' && isDefined(workspace.defaultRoleId)) {
++      return workspace.defaultRoleId;
++    }
++
++    const admin = await this.roleRepository.findOneOrFail({
++      where: {
++        workspaceId: workspace.id,
++        universalIdentifier: ADMIN_ROLE_UNIVERSAL_IDENTIFIER,
++      },
++    });
++
++    return admin.id;
++  }
++
++  private async skipOnboarding(user: UserEntity, workspace: WorkspaceEntity) {
++    await Promise.all(
++      ONBOARDING_KEYS.map((key) =>
++        this.userVarsService.delete({
++          userId: user.id,
++          workspaceId: workspace.id,
++          key,
++        }),
++      ),
++    );
++  }
++}
+diff --git a/packages/twenty-server/src/engine/core-modules/ofis/ofis-mcp.controller.ts b/packages/twenty-server/src/engine/core-modules/ofis/ofis-mcp.controller.ts
+new file mode 100644
+index 00000000..12be2f51
+--- /dev/null
++++ b/packages/twenty-server/src/engine/core-modules/ofis/ofis-mcp.controller.ts
+@@ -0,0 +1,170 @@
++import {
++  Body,
++  Controller,
++  Headers,
++  Logger,
++  Post,
++  Res,
++  UseGuards,
++} from '@nestjs/common';
++
++import { Response } from 'express';
++import { ApiPath } from 'twenty-shared/types';
++
++import {
++  OfisBotKeyService,
++  OfisBotRoleChanged,
++} from 'src/engine/core-modules/ofis/ofis-bot-key.service';
++import {
++  ofisBotCallRefusal,
++  ofisHandoffMaster,
++  verifyOfisGrant,
++} from 'src/engine/core-modules/ofis/ofis-token.util';
++import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
++import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
++import { PublicEndpointGuard } from 'src/engine/guards/public-endpoint.guard';
++
++export { OFIS_BOT_TOOLS } from 'src/engine/core-modules/ofis/ofis-token.util';
++
++/** Below Ofis's own 30 s wait, so a slow write is never reported to the bot as failed while it still lands. */
++const FORWARD_TIMEOUT_MS = 25_000;
++
++const rpcError = (response: Response, status: number, message: string) => {
++  if (!response.headersSent) {
++    response
++      .status(status)
++      .json({ jsonrpc: '2.0', id: null, error: { code: -32000, message } });
++  }
++};
++
++/**
++ * A bot's door into the CRM. Ofis signs a one-minute grant per call with the space's key; this checks it, finds the
++ * space's workspace and calls Twenty's own MCP server as that workspace's bots key.
++ */
++@Controller(`${ApiPath.Auth}/ofis/mcp`)
++@UseGuards(PublicEndpointGuard, NoPermissionGuard)
++export class OfisMcpController {
++  private readonly logger = new Logger(OfisMcpController.name);
++
++  constructor(
++    private readonly ofisBotKeyService: OfisBotKeyService,
++    private readonly twentyConfigService: TwentyConfigService,
++  ) {}
++
++  @Post()
++  async call(
++    @Headers('authorization') authorization: string | undefined,
++    @Body() body: unknown,
++    @Res() response: Response,
++  ) {
++    const master = ofisHandoffMaster();
++
++    if (!master) {
++      if (master === '') {
++        this.logger.warn('OFIS_HANDOFF_MASTER is shorter than 32 characters: bot calls refused');
++      }
++      rpcError(response, 404, 'The CRM is not opened from Ofis here.');
++
++      return;
++    }
++
++    const grant = authorization?.startsWith('Bearer ')
++      ? verifyOfisGrant(
++          master,
++          authorization.slice('Bearer '.length),
++          Math.floor(Date.now() / 1000),
++        )
++      : undefined;
++
++    if (!grant?.ok) {
++      this.logger.warn(`refused bot call: ${grant?.refusal ?? 'no grant'}`);
++      rpcError(response, 401, 'This call is not from Ofis.');
++
++      return;
++    }
++
++    const space = grant.value.space.id;
++    const refusal = ofisBotCallRefusal(body);
++
++    if (refusal) {
++      this.logger.warn(`refused bot call for space=${space}: ${refusal}`);
++      rpcError(
++        response,
++        403,
++        refusal === 'bulk-update'
++          ? 'Bots from Ofis update records by id only: filter update_records on { id: { in: [...] } }.'
++          : 'Bots from Ofis cannot do that in the CRM.',
++      );
++
++      return;
++    }
++
++    try {
++      if (!(await this.ofisBotKeyService.firstUse(grant.value.jti))) {
++        this.logger.warn(`refused bot call for space=${space}: replayed grant`);
++        rpcError(response, 401, 'This call is not from Ofis.');
++
++        return;
++      }
++
++      const workspace = await this.ofisBotKeyService.workspaceOf(master, space);
++
++      if (!workspace) {
++        this.logger.warn(`bot call for space=${space}: no CRM yet`);
++        rpcError(
++          response,
++          409,
++          "The space's CRM does not exist yet: its owner or an admin opens it once from Ofis.",
++        );
++
++        return;
++      }
++
++      const minted = await this.ofisBotKeyService.token(workspace);
++
++      if (!minted.ok) {
++        this.logger.warn(`bot call for space=${space}: bots key being set up`);
++        rpcError(response, 503, 'The CRM is getting ready for the bots. Try again in a minute.');
++
++        return;
++      }
++
++      const port = this.twentyConfigService.get('NODE_PORT');
++      const answer = await fetch(`http://127.0.0.1:${port}/${ApiPath.Mcp}`, {
++        method: 'POST',
++        headers: {
++          Authorization: `Bearer ${minted.token}`,
++          'Content-Type': 'application/json',
++          Accept: 'application/json, text/event-stream',
++        },
++        body: JSON.stringify(body),
++        signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
++      });
++
++      if (answer.status === 401 || answer.status === 403) {
++        throw new Error(`Twenty refused the bots key (HTTP ${answer.status})`);
++      }
++
++      response
++        .status(answer.status)
++        .type('application/json')
++        .send(await answer.text());
++    } catch (error) {
++      if (error instanceof OfisBotRoleChanged) {
++        this.logger.error(`bot call for space=${space}: ${error.message}`);
++        rpcError(
++          response,
++          403,
++          'The CRM role "Ofis bots" was given more rights than reading and updating: an admin puts it back before bots can work.',
++        );
++
++        return;
++      }
++      this.logger.error(
++        `bot call for space=${space} failed`,
++        error instanceof Error ? error.stack : String(error),
++      );
++      rpcError(response, 502, 'The CRM could not answer.');
++    }
++  }
++}
+diff --git a/packages/twenty-server/src/engine/core-modules/ofis/ofis-token.util.ts b/packages/twenty-server/src/engine/core-modules/ofis/ofis-token.util.ts
+new file mode 100644
+index 00000000..0dcd1f63
+--- /dev/null
++++ b/packages/twenty-server/src/engine/core-modules/ofis/ofis-token.util.ts
+@@ -0,0 +1,357 @@
++/**
++ * Ofis's way into this instance. Ofis sends the person here with a short-lived token signed with a key that belongs to
++ * one Ofis space. Each space's key is derived from OFIS_HANDOFF_MASTER, which only this instance holds, so a leaked key
++ * opens one space and never another.
++ */
++import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
++
++import { z } from 'zod';
++
++export const OFIS_TOKEN_MAX_AGE_S = 120;
++export const OFIS_CLOCK_SKEW_S = 60;
++export const OFIS_TOKEN_MAX_CHARS = 4096;
++const SPACE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
++const EMAIL = /^[!-;=?A-~]{1,64}@[!-;=?A-~]{1,189}$/;
++const HANDOFF_LABEL = 'ofis-crm-v1';
++const GRANT_LABEL = 'ofis-crm-mcp-v1';
++const SPACE_KEY_LABEL = 'ofis-crm-space-v1';
++const SPACE_TAG_LABEL = 'ofis-crm-workspace-v1';
++
++const handoffSchema = z
++  .object({
++    v: z.literal(1),
++    space: z
++      .object({
++        id: z.string().regex(SPACE_ID),
++        name: z.string().trim().min(1).max(120),
++      })
++      .strict(),
++    email: z.string().trim().toLowerCase().max(254).regex(EMAIL),
++    name: z.string().trim().max(120).optional(),
++    role: z.enum(['owner', 'admin', 'member']),
++    iat: z.number().int(),
++    exp: z.number().int(),
++    jti: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
++  })
++  .strict();
++
++export type OfisHandoff = z.infer<typeof handoffSchema>;
++
++const grantSchema = z
++  .object({
++    v: z.literal(1),
++    purpose: z.literal('mcp'),
++    space: z
++      .object({
++        id: z.string().regex(SPACE_ID),
++        name: z.string().trim().min(1).max(120),
++      })
++      .strict(),
++    iat: z.number().int(),
++    exp: z.number().int(),
++    jti: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
++  })
++  .strict();
++
++export type OfisGrant = z.infer<typeof grantSchema>;
++
++export type OfisRefusal =
++  | 'malformed'
++  | 'bad-signature'
++  | 'expired'
++  | 'not-yet-valid'
++  | 'too-long-lived';
++
++export type OfisVerdict =
++  | { ok: true; handoff: OfisHandoff }
++  | { ok: false; refusal: OfisRefusal };
++
++type Verified<T> = { ok: true; value: T } | { ok: false; refusal: OfisRefusal };
++
++export const ofisSpaceKey = (master: string, spaceId: string): string =>
++  createHmac('sha256', master)
++    .update(`${SPACE_KEY_LABEL}\n${spaceId}`)
++    .digest('base64url');
++
++const signature = (label: string, spaceKey: string, payload: string): Buffer =>
++  createHmac('sha256', spaceKey).update(`${label}\n${payload}`).digest();
++
++/** Security invariant: the signature is checked with the key of the space the token names, before any field is trusted. */
++const verifySigned = <T extends { iat: number; exp: number }>(
++  label: string,
++  schema: z.ZodType<T>,
++  master: string,
++  token: string,
++  nowS: number,
++): Verified<T> => {
++  if (token.length > OFIS_TOKEN_MAX_CHARS) {
++    return { ok: false, refusal: 'malformed' };
++  }
++
++  const parts = token.split('.');
++
++  if (parts.length !== 3 || parts[0] !== 'v1' || !parts[1] || !parts[2]) {
++    return { ok: false, refusal: 'malformed' };
++  }
++
++  const [, payload, given] = parts;
++  let raw: unknown;
++
++  try {
++    raw = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
++  } catch {
++    return { ok: false, refusal: 'malformed' };
++  }
++
++  const spaceId = (raw as { space?: { id?: unknown } } | null)?.space?.id;
++
++  if (typeof spaceId !== 'string' || !SPACE_ID.test(spaceId)) {
++    return { ok: false, refusal: 'malformed' };
++  }
++
++  const expected = signature(label, ofisSpaceKey(master, spaceId), payload);
++  const presented = Buffer.from(given, 'base64url');
++
++  if (
++    presented.length !== expected.length ||
++    !timingSafeEqual(presented, expected)
++  ) {
++    return { ok: false, refusal: 'bad-signature' };
++  }
++
++  const parsed = schema.safeParse(raw);
++
++  if (!parsed.success) {
++    return { ok: false, refusal: 'malformed' };
++  }
++
++  const value = parsed.data;
++
++  if (value.exp - value.iat > OFIS_TOKEN_MAX_AGE_S) {
++    return { ok: false, refusal: 'too-long-lived' };
++  }
++
++  if (value.iat > nowS + OFIS_CLOCK_SKEW_S) {
++    return { ok: false, refusal: 'not-yet-valid' };
++  }
++
++  if (value.exp < nowS - OFIS_CLOCK_SKEW_S) {
++    return { ok: false, refusal: 'expired' };
++  }
++
++  return { ok: true, value };
++};
++
++export const verifyOfisHandoff = (
++  master: string,
++  token: string,
++  nowS: number,
++): OfisVerdict => {
++  const verdict = verifySigned(HANDOFF_LABEL, handoffSchema, master, token, nowS);
++
++  return verdict.ok ? { ok: true, handoff: verdict.value } : verdict;
++};
++
++/** A bot's call from Ofis: a grant names the space only, never a person, and is never a sign-in. */
++export const verifyOfisGrant = (
++  master: string,
++  token: string,
++  nowS: number,
++): Verified<OfisGrant> =>
++  verifySigned(GRANT_LABEL, grantSchema, master, token, nowS);
++
++/** Security invariant: keyed by the master, so nobody can pre-claim the workspace or the subdomain a space opens into. */
++export const ofisSpaceTag = (master: string, spaceId: string): string =>
++  createHmac('sha256', master)
++    .update(`${SPACE_TAG_LABEL}\n${spaceId}`)
++    .digest('hex')
++    .slice(0, 16);
++
++export const ofisWorkspaceSubdomain = (master: string, spaceId: string) =>
++  `ofis-${ofisSpaceTag(master, spaceId)}`;
++
++/** Security invariant: an account here belongs to one Ofis space, so the same address in two spaces is two accounts. */
++export const ofisAccountEmail = (spaceId: string, email: string): string => {
++  const at = email.lastIndexOf('@');
++  const tag = createHash('sha256')
++    .update(spaceId)
++    .digest('base64url')
++    .slice(0, 12)
++    .replace(/[-_]/g, '0');
++
++  return `${email.slice(0, at)}+ofis${tag}${email.slice(at)}`;
++};
++
++/** Security invariant: the destination stays on this instance. Browsers drop tabs and newlines, so "/\t/x" would become "//x". */
++export const ofisSafeDestination = (value: unknown): string | undefined => {
++  if (
++    typeof value !== 'string' ||
++    !value.startsWith('/') ||
++    value.startsWith('//') ||
++    value.includes('\\') ||
++    value.length > 2048
++  ) {
++    return undefined;
++  }
++
++  const unsafe = [...value].some(
++    (char) => char.charCodeAt(0) <= 0x20 || char.charCodeAt(0) === 0x7f,
++  );
++
++  return unsafe ? undefined : value;
++};
++
++/** Null when this instance is not opened from Ofis. A present but short value fails closed. */
++export const ofisHandoffMaster = (
++  env: Record<string, string | undefined> = process.env,
++): string | null | '' => {
++  if (env.OFIS_HANDOFF_MASTER === undefined) {
++    return null;
++  }
++
++  const master = env.OFIS_HANDOFF_MASTER.trim();
++
++  return master.length >= 32 ? master : '';
++};
++
++export const ofisFrameAncestors = (
++  env: Record<string, string | undefined> = process.env,
++): string[] =>
++  (env.OFIS_FRAME_ANCESTORS ?? '')
++    .split(/[\s,]+/)
++    .filter(Boolean)
++    .flatMap((value) => {
++      if (!URL.canParse(value)) {
++        return [];
++      }
++
++      const url = new URL(value);
++
++      return url.protocol === 'https:' &&
++        url.pathname.replace(/\/$/, '') === '' &&
++        !url.search &&
++        !url.username
++        ? [url.origin]
++        : [];
++    });
++
++/** Twenty's MCP tools a bot from Ofis may call. Security invariant: none deletes, merges or sends anything. */
++export const OFIS_BOT_TOOLS = new Set([
++  'find_records',
++  'group_records',
++  'create_records',
++  'update_record',
++  'update_records',
++  'upsert_records',
++  'get_tool_catalog',
++  'learn_tools',
++  'execute_tool',
++]);
++const OFIS_BOT_METHODS = new Set(['initialize', 'tools/list', 'tools/call']);
++/** Security invariant: through execute_tool, only record reads and writes one by one, and the fields list. */
++const OFIS_BOT_INNER_TOOL =
++  /^(?:(?:find_many|find_one|group_by|create_one|create_many|update_one|upsert_one|upsert_many)_[a-z0-9_]+|get_field_metadata)$/;
++
++const botCallSchema = z.object({
++  method: z.string(),
++  params: z
++    .object({
++      name: z.string().optional(),
++      arguments: z.record(z.string(), z.unknown()).optional(),
++    })
++    .passthrough()
++    .optional(),
++});
++
++const mentionsDeletedAt = (value: unknown, depth = 0): boolean => {
++  if (depth > 32 || value === null || typeof value !== 'object') {
++    return depth > 32;
++  }
++
++  return Object.entries(value).some(
++    ([key, inner]) =>
++      key === 'deletedAt' || mentionsDeletedAt(inner, depth + 1),
++  );
++};
++
++const filtersById = (filter: unknown): boolean => {
++  const id = (filter as { id?: { eq?: unknown; in?: unknown } } | null)?.id;
++
++  return (
++    typeof filter === 'object' &&
++    filter !== null &&
++    Object.keys(filter).length === 1 &&
++    (typeof id?.eq === 'string' ||
++      (Array.isArray(id?.in) &&
++        id.in.length > 0 &&
++        id.in.length <= 50 &&
++        id.in.every((value) => typeof value === 'string')))
++  );
++};
++
++/**
++ * Why a bot's call is refused, or undefined when it may go on. Security invariant: a bot reads, creates and updates
++ * records it names; it never deletes (not even by writing deletedAt), merges, sends, or rewrites records in bulk.
++ */
++export const ofisBotCallRefusal = (body: unknown): string | undefined => {
++  const parsed = botCallSchema.safeParse(body);
++
++  if (!parsed.success || !OFIS_BOT_METHODS.has(parsed.data.method)) {
++    return 'method';
++  }
++
++  if (parsed.data.method !== 'tools/call') {
++    return undefined;
++  }
++
++  const name = parsed.data.params?.name;
++  const args = parsed.data.params?.arguments ?? {};
++
++  if (name === undefined || !OFIS_BOT_TOOLS.has(name)) {
++    return 'tool';
++  }
++
++  if (mentionsDeletedAt(args)) {
++    return 'deletedAt';
++  }
++
++  if (name === 'update_records' && !filtersById(args.filter)) {
++    return 'bulk-update';
++  }
++
++  if (
++    name === 'execute_tool' &&
++    (typeof args.toolName !== 'string' ||
++      !OFIS_BOT_INNER_TOOL.test(args.toolName))
++  ) {
++    return 'inner-tool';
++  }
++
++  return undefined;
++};
++
++/**
++ * Security invariant: the bots' role deletes nothing, on any object, changes no settings and holds no extra flag, so no
++ * action tool (mail, calendar, sharing) either. Rechecked on every call, since a CRM admin can edit the role.
++ */
++export const ofisBotRoleIsSafe = (role: {
++  canSoftDeleteAllObjectRecords: boolean;
++  canDestroyAllObjectRecords: boolean;
++  canUpdateAllSettings: boolean;
++  canAccessAllTools: boolean;
++  permissionFlags?: readonly unknown[];
++  objectPermissions?: readonly {
++    canSoftDeleteObjectRecords?: boolean | null;
++    canDestroyObjectRecords?: boolean | null;
++  }[];
++}): boolean =>
++  !role.canSoftDeleteAllObjectRecords &&
++  !role.canDestroyAllObjectRecords &&
++  !role.canUpdateAllSettings &&
++  !role.canAccessAllTools &&
++  (role.permissionFlags ?? []).length === 0 &&
++  (role.objectPermissions ?? []).every(
++    (object) =>
++      object.canSoftDeleteObjectRecords !== true &&
++      object.canDestroyObjectRecords !== true,
++  );
+diff --git a/packages/twenty-server/src/engine/core-modules/ofis/ofis.module.ts b/packages/twenty-server/src/engine/core-modules/ofis/ofis.module.ts
+new file mode 100644
+index 00000000..279cab33
+--- /dev/null
++++ b/packages/twenty-server/src/engine/core-modules/ofis/ofis.module.ts
+@@ -0,0 +1,47 @@
++import { Module } from '@nestjs/common';
++import { TypeOrmModule } from '@nestjs/typeorm';
++
++import { CoreEntityCacheModule } from 'src/engine/core-entity-cache/core-entity-cache.module';
++import { ApiKeyModule } from 'src/engine/core-modules/api-key/api-key.module';
++import { ApplicationModule } from 'src/engine/core-modules/application/application.module';
++import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
++import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
++import { WorkspaceDomainsModule } from 'src/engine/core-modules/domain/workspace-domains/workspace-domains.module';
++import { KeyValuePairEntity } from 'src/engine/core-modules/key-value-pair/key-value-pair.entity';
++import { OfisBotKeyService } from 'src/engine/core-modules/ofis/ofis-bot-key.service';
++import { OfisMcpController } from 'src/engine/core-modules/ofis/ofis-mcp.controller';
++import { OfisHandoffController } from 'src/engine/core-modules/ofis/ofis-handoff.controller';
++import { OfisHandoffService } from 'src/engine/core-modules/ofis/ofis-handoff.service';
++import { UserVarsModule } from 'src/engine/core-modules/user/user-vars/user-vars.module';
++import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
++import { UserEntity } from 'src/engine/core-modules/user/user.entity';
++import { WorkspaceModule } from 'src/engine/core-modules/workspace/workspace.module';
++import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
++import { RoleModule } from 'src/engine/metadata-modules/role/role.module';
++import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
++import { RoleAssignmentModule } from 'src/engine/permissions/role-assignment/role-assignment.module';
++
++@Module({
++  imports: [
++    AuthModule,
++    CoreEntityCacheModule,
++    ApiKeyModule,
++    ApplicationModule,
++    RoleModule,
++    TokenModule,
++    WorkspaceModule,
++    WorkspaceDomainsModule,
++    UserVarsModule,
++    RoleAssignmentModule,
++    TypeOrmModule.forFeature([
++      UserEntity,
++      WorkspaceEntity,
++      UserWorkspaceEntity,
++      RoleEntity,
++      KeyValuePairEntity,
++    ]),
++  ],
++  controllers: [OfisHandoffController, OfisMcpController],
++  providers: [OfisHandoffService, OfisBotKeyService],
++})
++export class OfisModule {}
+diff --git a/packages/twenty-server/src/engine/core-modules/well-known/utils/build-mcp-server-card.util.ts b/packages/twenty-server/src/engine/core-modules/well-known/utils/build-mcp-server-card.util.ts
+index 78d95da2..df10d8da 100644
+--- a/packages/twenty-server/src/engine/core-modules/well-known/utils/build-mcp-server-card.util.ts
++++ b/packages/twenty-server/src/engine/core-modules/well-known/utils/build-mcp-server-card.util.ts
+@@ -15,7 +15,7 @@ export const buildMcpServerCard = ({
+     'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json',
+   name: 'com.twenty/twenty',
+   version,
+-  title: 'Twenty CRM',
++  title: 'Ofis CRM',
+   description:
+     'Read and write your Twenty CRM data - companies, people, opportunities, tasks, notes and any custom objects - from AI assistants. Tools are discovered at runtime and scoped to the authenticated workspace.',
+   websiteUrl: 'https://twenty.com',

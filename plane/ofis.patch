@@ -1,0 +1,1189 @@
+diff --git a/apps/admin/app/(all)/(dashboard)/sidebar-help-section.tsx b/apps/admin/app/(all)/(dashboard)/sidebar-help-section.tsx
+index e784597..44ae16a 100644
+--- a/apps/admin/app/(all)/(dashboard)/sidebar-help-section.tsx
++++ b/apps/admin/app/(all)/(dashboard)/sidebar-help-section.tsx
+@@ -5,7 +5,7 @@
+  */
+ 
+ import { observer } from "mobx-react";
+-import { WEB_BASE_URL } from "@plane/constants";
++import { OFIS_SOURCE_URL, WEB_BASE_URL } from "@plane/constants";
+ import { useTranslation } from "@plane/i18n";
+ // plane internal packages
+ import { Button } from "@makeplane/propel/components/button";
+@@ -15,11 +15,9 @@ import { Menu, MenuContent, MenuFooter, MenuLinkItem, MenuTrigger } from "@makep
+ import { Tooltip } from "@makeplane/propel/components/tooltip";
+ import {
+   ArrowNarrowLeftOutline,
+-  ChatOutline,
+   Github,
+   HelpOutline,
+   NewTabOutline,
+-  PagesOutline,
+ } from "@makeplane/propel/icons";
+ import { cn } from "@plane/utils";
+ import { ensureTrailingSlash } from "@/app/compat/next/helper";
+@@ -29,18 +27,8 @@ import { useInstance, useTheme } from "@/hooks/store";
+ 
+ const helpOptions = [
+   {
+-    name: "Documentation",
+-    href: "https://docs.plane.so/",
+-    Icon: PagesOutline,
+-  },
+-  {
+-    name: "Join our Forum",
+-    href: "https://forum.plane.so",
+-    Icon: ChatOutline,
+-  },
+-  {
+-    name: "Report a bug",
+-    href: "https://github.com/makeplane/plane/issues/new/choose",
++    name: "Source code (AGPL-3.0)",
++    href: OFIS_SOURCE_URL,
+     Icon: Github,
+   },
+ ];
+diff --git a/apps/space/app/error.tsx b/apps/space/app/error.tsx
+index 6b3b691..3c6571a 100644
+--- a/apps/space/app/error.tsx
++++ b/apps/space/app/error.tsx
+@@ -18,16 +18,7 @@ function ErrorPage() {
+         <div className="space-y-2">
+           <h3 className="text-h6-semibold">Yikes! That doesn{"'"}t look good.</h3>
+           <p className="mx-auto text-body-xs-regular text-secondary md:w-1/2">
+-            That crashed Plane, pun intended. No worries, though. Our engineers have been notified. If you have more
+-            details, please write to{" "}
+-            <a href="mailto:support@plane.so" className="text-accent-primary">
+-              support@plane.so
+-            </a>{" "}
+-            or on our{" "}
+-            <a href="https://forum.plane.so" target="_blank" className="text-accent-primary" rel="noopener noreferrer">
+-              Forum
+-            </a>
+-            .
++            Something went wrong. Try refreshing the page.
+           </p>
+         </div>
+         <div className="flex items-center justify-center gap-2">
+diff --git a/apps/space/components/account/terms-and-conditions.tsx b/apps/space/components/account/terms-and-conditions.tsx
+index bb7c536..4c2da57 100644
+--- a/apps/space/components/account/terms-and-conditions.tsx
++++ b/apps/space/components/account/terms-and-conditions.tsx
+@@ -8,21 +8,6 @@ type Props = {
+   isSignUp?: boolean;
+ };
+ 
+-export function TermsAndConditions(props: Props) {
+-  const { isSignUp = false } = props;
+-  return (
+-    <span className="flex items-center justify-center py-6">
+-      <p className="text-center text-body-xs-regular whitespace-pre-line text-secondary">
+-        {isSignUp ? "By creating an account" : "By signing in"}, you agree to our{" \n"}
+-        <a href="https://plane.so/legals/terms-and-conditions" target="_blank" rel="noopener noreferrer">
+-          <span className="text-body-xs-medium underline hover:cursor-pointer">Terms of Service</span>
+-        </a>{" "}
+-        and{" "}
+-        <a href="https://plane.so/legals/privacy-policy" target="_blank" rel="noopener noreferrer">
+-          <span className="text-body-xs-medium underline hover:cursor-pointer">Privacy Policy</span>
+-        </a>
+-        {"."}
+-      </p>
+-    </span>
+-  );
++export function TermsAndConditions(_props: Props) {
++  return null;
+ }
+diff --git a/apps/web/app/(all)/[workspaceSlug]/(projects)/active-cycles/page.tsx b/apps/web/app/(all)/[workspaceSlug]/(projects)/active-cycles/page.tsx
+index 12e3afe..061e1f4 100644
+--- a/apps/web/app/(all)/[workspaceSlug]/(projects)/active-cycles/page.tsx
++++ b/apps/web/app/(all)/[workspaceSlug]/(projects)/active-cycles/page.tsx
+@@ -4,25 +4,13 @@
+  * See the LICENSE file for details.
+  */
+ 
+-import { observer } from "mobx-react";
+-// components
+-import { PageHead } from "@/components/core/page-title";
+-// hooks
+-import { useWorkspace } from "@/hooks/store/use-workspace";
+-// local imports
+-import { WorkspaceActiveCyclesUpgrade } from "@/components/active-cycles/workspace-active-cycles-upgrade";
++import { redirect } from "react-router";
++import type { Route } from "./+types/page";
+ 
+-function WorkspaceActiveCyclesPage() {
+-  const { currentWorkspace } = useWorkspace();
+-  // derived values
+-  const pageTitle = currentWorkspace?.name ? `${currentWorkspace?.name} - Active Cycles` : undefined;
++export const clientLoader = ({ params }: Route.ClientLoaderArgs) => {
++  throw redirect(`/${params.workspaceSlug}/`);
++};
+ 
+-  return (
+-    <>
+-      <PageHead title={pageTitle} />
+-      <WorkspaceActiveCyclesUpgrade />
+-    </>
+-  );
++export default function WorkspaceActiveCyclesPage() {
++  return null;
+ }
+-
+-export default observer(WorkspaceActiveCyclesPage);
+diff --git a/apps/web/app/(all)/[workspaceSlug]/(projects)/layout.tsx b/apps/web/app/(all)/[workspaceSlug]/(projects)/layout.tsx
+index 090eefb..5b680bc 100644
+--- a/apps/web/app/(all)/[workspaceSlug]/(projects)/layout.tsx
++++ b/apps/web/app/(all)/[workspaceSlug]/(projects)/layout.tsx
+@@ -7,6 +7,7 @@
+ import { observer } from "mobx-react";
+ import { Outlet } from "react-router";
+ import { ProjectsAppPowerKProvider } from "@/components/power-k/projects-app-provider";
++import { OFIS_EMBEDDED } from "@/lib/ofis-embed";
+ // plane web components
+ import { ProjectAppSidebar } from "./_sidebar";
+ import { ExtendedProjectSidebar } from "./extended-project-sidebar";
+@@ -18,8 +19,8 @@ function WorkspaceLayout() {
+       <div className="relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-subtle">
+         <div id="full-screen-portal" className="absolute inset-0 w-full" />
+         <div className="relative flex size-full overflow-hidden">
+-          <ProjectAppSidebar />
+-          <ExtendedProjectSidebar />
++          {!OFIS_EMBEDDED && <ProjectAppSidebar />}
++          {!OFIS_EMBEDDED && <ExtendedProjectSidebar />}
+           <main className="relative flex h-full w-full flex-col overflow-hidden bg-surface-1">
+             <Outlet />
+           </main>
+diff --git a/apps/web/app/(all)/[workspaceSlug]/(projects)/star-us-link.tsx b/apps/web/app/(all)/[workspaceSlug]/(projects)/star-us-link.tsx
+index 264af7e..e7e14fb 100644
+--- a/apps/web/app/(all)/[workspaceSlug]/(projects)/star-us-link.tsx
++++ b/apps/web/app/(all)/[workspaceSlug]/(projects)/star-us-link.tsx
+@@ -4,45 +4,6 @@
+  * See the LICENSE file for details.
+  */
+ 
+-// plane imports
+-import { Button } from "@makeplane/propel/components/button";
+-import { Icon } from "@makeplane/propel/components/icon";
+-import { IconButton } from "@makeplane/propel/components/icon-button";
+-import { Github } from "@makeplane/propel/icons";
+-import { useTranslation } from "@plane/i18n";
+-
+-const GITHUB_REPO_URL = "https://github.com/makeplane/plane";
+-
+ export function StarUsOnGitHubLink() {
+-  // plane hooks
+-  const { t } = useTranslation();
+-  const label = t("home.star_us_on_github");
+-
+-  return (
+-    <>
+-      {/* labelled tertiary button from md up; icon-only below, as the label used to hide there */}
+-      <span className="hidden shrink-0 md:flex">
+-        <Button
+-          variant="tertiary"
+-          size="md"
+-          stretch="auto"
+-          nativeButton={false}
+-          render={<a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" aria-label={label} />}
+-          icon={<Icon icon={Github} />}
+-          label={label}
+-        />
+-      </span>
+-      <span className="flex shrink-0 md:hidden">
+-        <IconButton
+-          variant="tertiary"
+-          size="md"
+-          nativeButton={false}
+-          render={<a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" aria-label={label} />}
+-          icon={<Icon icon={Github} />}
+-          aria-label={label}
+-          showTooltip={false}
+-        />
+-      </span>
+-    </>
+-  );
++  return null;
+ }
+diff --git a/apps/web/app/(all)/[workspaceSlug]/(settings)/settings/(workspace)/billing/page.tsx b/apps/web/app/(all)/[workspaceSlug]/(settings)/settings/(workspace)/billing/page.tsx
+index 3f9383f..9a9d3cd 100644
+--- a/apps/web/app/(all)/[workspaceSlug]/(settings)/settings/(workspace)/billing/page.tsx
++++ b/apps/web/app/(all)/[workspaceSlug]/(settings)/settings/(workspace)/billing/page.tsx
+@@ -4,37 +4,13 @@
+  * See the LICENSE file for details.
+  */
+ 
+-import { observer } from "mobx-react";
+-// component
+-import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
+-import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
+-import { PageHead } from "@/components/core/page-title";
+-import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
+-// hooks
+-import { useWorkspace } from "@/hooks/store/use-workspace";
+-import { useUserPermissions } from "@/hooks/store/user";
+-// local imports
+-import { BillingWorkspaceSettingsHeader } from "./header";
+-import { BillingRoot } from "@/components/workspace/billing";
++import { redirect } from "react-router";
++import type { Route } from "./+types/page";
+ 
+-function BillingSettingsPage() {
+-  // store hooks
+-  const { workspaceUserInfo, allowPermissions } = useUserPermissions();
+-  const { currentWorkspace } = useWorkspace();
+-  // derived values
+-  const canPerformWorkspaceAdminActions = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE);
+-  const pageTitle = currentWorkspace?.name ? `${currentWorkspace.name} - Billing & Plans` : undefined;
++export const clientLoader = ({ params }: Route.ClientLoaderArgs) => {
++  throw redirect(`/${params.workspaceSlug}/`);
++};
+ 
+-  if (workspaceUserInfo && !canPerformWorkspaceAdminActions) {
+-    return <NotAuthorizedView section="settings" className="h-auto" />;
+-  }
+-
+-  return (
+-    <SettingsContentWrapper header={<BillingWorkspaceSettingsHeader />} hugging>
+-      <PageHead title={pageTitle} />
+-      <BillingRoot />
+-    </SettingsContentWrapper>
+-  );
++export default function BillingSettingsPage() {
++  return null;
+ }
+-
+-export default observer(BillingSettingsPage);
+diff --git a/apps/web/app/(all)/[workspaceSlug]/layout.tsx b/apps/web/app/(all)/[workspaceSlug]/layout.tsx
+index 1c295ee..5a7f8e6 100644
+--- a/apps/web/app/(all)/[workspaceSlug]/layout.tsx
++++ b/apps/web/app/(all)/[workspaceSlug]/layout.tsx
+@@ -10,6 +10,7 @@ import { WorkspaceContentWrapper } from "@/components/workspace/content-wrapper"
+ import { AppRailVisibilityProvider } from "@/lib/app-rail";
+ import { GlobalModals } from "@/components/common/modal/global";
+ import { WorkspaceAuthWrapper } from "@/layouts/auth-layout/workspace-wrapper";
++import { OfisEmbedBridge } from "@/lib/ofis-embed";
+ import type { Route } from "./+types/layout";
+ 
+ export default function WorkspaceLayout(props: Route.ComponentProps) {
+@@ -21,6 +22,7 @@ export default function WorkspaceLayout(props: Route.ComponentProps) {
+         <AppRailVisibilityProvider>
+           <WorkspaceContentWrapper>
+             <GlobalModals workspaceSlug={workspaceSlug} />
++            <OfisEmbedBridge workspaceSlug={workspaceSlug} />
+             <Outlet />
+           </WorkspaceContentWrapper>
+         </AppRailVisibilityProvider>
+diff --git a/apps/web/app/(all)/workspace-invitations/page.tsx b/apps/web/app/(all)/workspace-invitations/page.tsx
+index 91b7113..7804cce 100644
+--- a/apps/web/app/(all)/workspace-invitations/page.tsx
++++ b/apps/web/app/(all)/workspace-invitations/page.tsx
+@@ -135,20 +135,6 @@ function WorkspaceInvitationPage() {
+                     render={<Link href="/" />}
+                   />
+                   <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+-                    <AnchorButton
+-                      variant="secondary"
+-                      size="md"
+-                      href="https://github.com/makeplane"
+-                      external
+-                      label="Star us on GitHub"
+-                    />
+-                    <AnchorButton
+-                      variant="secondary"
+-                      size="md"
+-                      href="https://forum.plane.so"
+-                      external
+-                      label="Join our community of active creators"
+-                    />
+                     <AnchorButton
+                       variant="secondary"
+                       size="md"
+diff --git a/apps/web/app/error/prod.tsx b/apps/web/app/error/prod.tsx
+index e95eb39..fc26bab 100644
+--- a/apps/web/app/error/prod.tsx
++++ b/apps/web/app/error/prod.tsx
+@@ -5,30 +5,11 @@
+  */
+ 
+ // plane imports
+-import { AnchorButton } from "@makeplane/propel/components/anchor-button";
+ import { Button } from "@makeplane/propel/components/button";
+ import { EmptyStateDetailed } from "@plane/blocks/empty-state";
+ // layouts
+ import DefaultLayout from "@/layouts/default-layout";
+ 
+-const linkMap = [
+-  {
+-    key: "mail_to",
+-    label: "Contact Support",
+-    value: "mailto:support@plane.so",
+-  },
+-  {
+-    key: "status",
+-    label: "Status Page",
+-    value: "https://status.plane.so/",
+-  },
+-  {
+-    key: "twitter_handle",
+-    label: "@planepowers",
+-    value: "https://x.com/planepowers",
+-  },
+-];
+-
+ // Production Error Component
+ interface ProdErrorComponentProps {
+   onGoHome: () => void;
+@@ -45,22 +26,9 @@ export function ProdErrorComponent({ onGoHome, onReload }: ProdErrorComponentPro
+           assetKey="server-error"
+           assetClassName="size-40"
+           title="🚧 Looks like something went wrong!"
+-          description="We track these errors automatically and working on getting things back up and running. If the problem persists feel free to contact us. In the meantime, try refreshing."
++          description="We track these errors automatically and working on getting things back up and running. In the meantime, try refreshing."
+           customButton={
+             <div className="flex flex-col items-center gap-4">
+-              <div className="flex flex-wrap items-center justify-center gap-6">
+-                {linkMap.map((link) => (
+-                  <AnchorButton
+-                    key={link.key}
+-                    variant="primary"
+-                    size="sm"
+-                    href={link.value}
+-                    target="_blank"
+-                    rel="noopener noreferrer"
+-                    label={link.label}
+-                  />
+-                ))}
+-              </div>
+               <div className="flex flex-col gap-4 sm:flex-row">
+                 <Button variant="primary" size="lg" stretch="auto" label="Reload" onClick={onReload} />
+                 <Button variant="secondary" size="lg" stretch="auto" label="Go to home" onClick={onGoHome} />
+diff --git a/apps/web/components/account/terms-and-conditions.tsx b/apps/web/components/account/terms-and-conditions.tsx
+index ef69141..5ffea5a 100644
+--- a/apps/web/components/account/terms-and-conditions.tsx
++++ b/apps/web/components/account/terms-and-conditions.tsx
+@@ -4,42 +4,12 @@
+  * See the LICENSE file for details.
+  */
+ 
+-import React from "react";
+-import Link from "next/link";
+-import { EAuthModes } from "@plane/constants";
++import type { EAuthModes } from "@plane/constants";
+ 
+ interface TermsAndConditionsProps {
+   authType?: EAuthModes;
+ }
+ 
+-// Constants for better maintainability
+-const LEGAL_LINKS = {
+-  termsOfService: "https://plane.so/legals/terms-and-conditions",
+-  privacyPolicy: "https://plane.so/legals/privacy-policy",
+-} as const;
+-
+-const MESSAGES = {
+-  [EAuthModes.SIGN_UP]: "By creating an account",
+-  [EAuthModes.SIGN_IN]: "By signing in",
+-} as const;
+-
+-// Reusable link component to reduce duplication
+-function LegalLink({ href, children }: { href: string; children: React.ReactNode }) {
+-  return (
+-    <Link href={href} className="text-secondary" target="_blank" rel="noopener noreferrer">
+-      <span className="text-body-xs-medium underline hover:cursor-pointer">{children}</span>
+-    </Link>
+-  );
+-}
+-
+-export function TermsAndConditions({ authType = EAuthModes.SIGN_IN }: TermsAndConditionsProps) {
+-  return (
+-    <div className="flex items-center justify-center">
+-      <p className="text-center text-body-xs-regular whitespace-pre-line text-tertiary">
+-        {`${MESSAGES[authType]}, you understand and agree to \n our `}
+-        <LegalLink href={LEGAL_LINKS.termsOfService}>Terms of Service</LegalLink> and{" "}
+-        <LegalLink href={LEGAL_LINKS.privacyPolicy}>Privacy Policy</LegalLink>.
+-      </p>
+-    </div>
+-  );
++export function TermsAndConditions(_props: TermsAndConditionsProps) {
++  return null;
+ }
+diff --git a/apps/web/components/auth-screens/footer.tsx b/apps/web/components/auth-screens/footer.tsx
+index b740381..2eb5711 100644
+--- a/apps/web/components/auth-screens/footer.tsx
++++ b/apps/web/components/auth-screens/footer.tsx
+@@ -4,44 +4,6 @@
+  * See the LICENSE file for details.
+  */
+ 
+-import React from "react";
+-import { AccentureLogo, DolbyLogo, SonyLogo, ZerodhaLogo } from "@plane/blocks/icons";
+-
+-const BRAND_LOGOS: {
+-  id: string;
+-  icon: React.ReactNode;
+-}[] = [
+-  {
+-    id: "zerodha",
+-    icon: <ZerodhaLogo className="h-7 w-24 text-[#387ED1]" />,
+-  },
+-  {
+-    id: "sony",
+-    icon: <SonyLogo className="h-7 w-16 dark:text-on-color" />,
+-  },
+-  {
+-    id: "dolby",
+-    icon: <DolbyLogo className="h-7 w-16 dark:text-on-color" />,
+-  },
+-  {
+-    id: "accenture",
+-    icon: <AccentureLogo className="h-7 w-24 dark:text-on-color" />,
+-  },
+-];
+-
+ export function AuthFooter() {
+-  return (
+-    <div className="flex flex-col items-center gap-6">
+-      <span className="text-body-xs-regular whitespace-nowrap text-tertiary">
+-        Join 10,000+ teams building with Plane
+-      </span>
+-      <div className="flex w-full flex-wrap items-center justify-center gap-x-10 gap-y-4">
+-        {BRAND_LOGOS.map((brand) => (
+-          <div className="flex h-7 flex-1 items-center justify-center" key={brand.id}>
+-            {brand.icon}
+-          </div>
+-        ))}
+-      </div>
+-    </div>
+-  );
++  return null;
+ }
+diff --git a/apps/web/components/estimates/root.tsx b/apps/web/components/estimates/root.tsx
+index cde40d9..d6c914e 100644
+--- a/apps/web/components/estimates/root.tsx
++++ b/apps/web/components/estimates/root.tsx
+@@ -8,7 +8,6 @@ import { useState } from "react";
+ import { observer } from "mobx-react";
+ import useSWR from "swr";
+ // plane imports
+-import { AnchorButton } from "@makeplane/propel/components/anchor-button";
+ import { useTranslation } from "@plane/i18n";
+ // components
+ import { SettingsBoxedControlItem } from "@/components/settings/boxed-control-item";
+@@ -111,15 +110,7 @@ export const EstimateRoot = observer(function EstimateRoot(props: TEstimateRoot)
+                 description={
+                   <>
+                     Estimates have gone through a change, these are the estimates you had in your older versions which
+-                    were not in use. Read more about them&nbsp;
+-                    <AnchorButton
+-                      variant="primary"
+-                      size="sm"
+-                      href="https://docs.plane.so/core-concepts/projects/run-project#estimate"
+-                      target="_blank"
+-                      rel="noreferrer"
+-                      label="here."
+-                    />
++                    were not in use.
+                   </>
+                 }
+                 variant="h6"
+diff --git a/apps/web/components/issues/bulk-operations/root.tsx b/apps/web/components/issues/bulk-operations/root.tsx
+index 2ce4c48..79c6c22 100644
+--- a/apps/web/components/issues/bulk-operations/root.tsx
++++ b/apps/web/components/issues/bulk-operations/root.tsx
+@@ -4,15 +4,6 @@
+  * See the LICENSE file for details.
+  */
+ 
+-import { observer } from "mobx-react";
+-// ui
+-import { Banner } from "@makeplane/propel/components/banner";
+-import { Button } from "@makeplane/propel/components/button";
+-import { MARKETING_PLANE_ONE_PAGE_LINK } from "@plane/constants";
+-import { useTranslation } from "@plane/i18n";
+-import { cn } from "@plane/utils";
+-// hooks
+-import { useMultipleSelectStore } from "@/hooks/store/use-multiple-select-store";
+ import type { TSelectionHelper } from "@/hooks/use-multiple-select";
+ 
+ type Props = {
+@@ -20,41 +11,6 @@ type Props = {
+   selectionHelpers: TSelectionHelper;
+ };
+ 
+-export const IssueBulkOperationsRoot = observer(function IssueBulkOperationsRoot(props: Props) {
+-  const { className, selectionHelpers } = props;
+-  // translation
+-  const { t } = useTranslation();
+-  // store hooks
+-  const { isSelectionActive } = useMultipleSelectStore();
+-
+-  if (!isSelectionActive || selectionHelpers.isSelectionDisabled) return null;
+-
+-  return (
+-    <div className={cn("sticky bottom-0 left-0 z-[2] grid h-20 place-items-center px-3.5", className)}>
+-      <Banner
+-        placement="inline"
+-        variant="accent"
+-        icon={null}
+-        title={t("bulk_operations.upgrade_banner.message")}
+-        actions={
+-          <Button
+-            variant="primary"
+-            size="sm"
+-            stretch="auto"
+-            label={t("bulk_operations.upgrade_banner.cta")}
+-            nativeButton={false}
+-            render={
+-              <a
+-                href={MARKETING_PLANE_ONE_PAGE_LINK}
+-                target="_blank"
+-                rel="noopener noreferrer"
+-                aria-label={t("bulk_operations.upgrade_banner.cta")}
+-              />
+-            }
+-          />
+-        }
+-        render={<div className="w-full" />}
+-      />
+-    </div>
+-  );
+-});
++export function IssueBulkOperationsRoot(_props: Props) {
++  return null;
++}
+diff --git a/apps/web/components/power-k/config/help-commands.ts b/apps/web/components/power-k/config/help-commands.ts
+index 3481b9f..2278d8a 100644
+--- a/apps/web/components/power-k/config/help-commands.ts
++++ b/apps/web/components/power-k/config/help-commands.ts
+@@ -4,7 +4,7 @@
+  * See the LICENSE file for details.
+  */
+ 
+-import { ChatOutline, DocumentationOutline, Github, RocketOutline } from "@makeplane/propel/icons";
++import { RocketOutline } from "@makeplane/propel/icons";
+ // components
+ import type { TPowerKCommandConfig } from "@/components/power-k/core/types";
+ // hooks
+@@ -30,44 +30,5 @@ export const usePowerKHelpCommands = (): TPowerKCommandConfig[] => {
+       isVisible: () => true,
+       closeOnSelect: true,
+     },
+-    {
+-      id: "open_plane_documentation",
+-      type: "action",
+-      group: "help",
+-      i18n_title: "power_k.help_actions.open_plane_documentation",
+-      icon: DocumentationOutline,
+-      action: () => {
+-        window.open("https://docs.plane.so/", "_blank", "noopener,noreferrer");
+-      },
+-      isEnabled: () => true,
+-      isVisible: () => true,
+-      closeOnSelect: true,
+-    },
+-    {
+-      id: "join_forum",
+-      type: "action",
+-      group: "help",
+-      i18n_title: "power_k.help_actions.join_forum",
+-      icon: ChatOutline,
+-      action: () => {
+-        window.open("https://forum.plane.so", "_blank", "noopener,noreferrer");
+-      },
+-      isEnabled: () => true,
+-      isVisible: () => true,
+-      closeOnSelect: true,
+-    },
+-    {
+-      id: "report_bug",
+-      type: "action",
+-      group: "help",
+-      i18n_title: "power_k.help_actions.report_bug",
+-      icon: Github,
+-      action: () => {
+-        window.open("https://github.com/makeplane/plane/issues/new/choose", "_blank", "noopener,noreferrer");
+-      },
+-      isEnabled: () => true,
+-      isVisible: () => true,
+-      closeOnSelect: true,
+-    },
+   ];
+ };
+diff --git a/apps/web/components/settings/docs-link.tsx b/apps/web/components/settings/docs-link.tsx
+index 23f4b6f..4827b27 100644
+--- a/apps/web/components/settings/docs-link.tsx
++++ b/apps/web/components/settings/docs-link.tsx
+@@ -16,6 +16,8 @@ type Props = {
+ export function SettingsDocsLink({ href }: Props) {
+   const { t } = useTranslation();
+ 
++  if (!href) return null;
++
+   return (
+     <span className="ms-1 inline-flex align-middle">
+       <AnchorButton variant="secondary" size="xs" href={href} external label={t("docs")} />
+diff --git a/apps/web/components/sidebar/sidebar-wrapper.tsx b/apps/web/components/sidebar/sidebar-wrapper.tsx
+index ec6f314..985660d 100644
+--- a/apps/web/components/sidebar/sidebar-wrapper.tsx
++++ b/apps/web/components/sidebar/sidebar-wrapper.tsx
+@@ -17,7 +17,6 @@ import { CustomizeNavigationDialog } from "@/components/navigation/customize-nav
+ import { useAppTheme } from "@/hooks/store/use-app-theme";
+ import useSize from "@/hooks/use-window-size";
+ // plane web components
+-import { WorkspaceEditionBadge } from "@/components/workspace/edition-badge";
+ import { AppSidebarToggleButton } from "./sidebar-toggle-button";
+ import { IconButton } from "@makeplane/propel/components/icon-button";
+ import { Icon } from "@makeplane/propel/components/icon";
+@@ -82,15 +81,6 @@ export const SidebarWrapper = observer(function SidebarWrapper(props: TSidebarWr
+             <div className="flex min-h-full w-full flex-col gap-3 overflow-x-hidden px-3 pt-3 pb-3">{children}</div>
+           </ScrollArea>
+         </div>
+-        {/* Help Section */}
+-        <div className="flex h-12 items-center justify-between border-t border-subtle bg-surface-1 p-3">
+-          <WorkspaceEditionBadge />
+-          {/* TODO: To be checked if we need this */}
+-          {/* <div className="flex items-center gap-2">
+-          {!shouldRenderAppRail && <HelpMenu />}
+-          {!isAppRailEnabled && <AppSidebarToggleButton />}
+-        </div> */}
+-        </div>
+       </div>
+     </>
+   );
+diff --git a/apps/web/components/workspace/content-wrapper.tsx b/apps/web/components/workspace/content-wrapper.tsx
+index 3d605d6..411dfe4 100644
+--- a/apps/web/components/workspace/content-wrapper.tsx
++++ b/apps/web/components/workspace/content-wrapper.tsx
+@@ -11,6 +11,7 @@ import { cn } from "@plane/utils";
+ import { AppRailRoot } from "@/components/navigation";
+ import { useAppRailVisibility } from "@/lib/app-rail";
+ import { TopNavigationRoot } from "@/components/navigation/top-navigation-root";
++import { OFIS_EMBEDDED } from "@/lib/ofis-embed";
+ 
+ export const WorkspaceContentWrapper = observer(function WorkspaceContentWrapper({
+   children,
+@@ -18,11 +19,12 @@ export const WorkspaceContentWrapper = observer(function WorkspaceContentWrapper
+   children: React.ReactNode;
+ }) {
+   // Use the context to determine if app rail should render
+-  const { shouldRenderAppRail } = useAppRailVisibility();
++  const { shouldRenderAppRail: railWanted } = useAppRailVisibility();
++  const shouldRenderAppRail = railWanted && !OFIS_EMBEDDED;
+ 
+   return (
+     <div className="relative flex size-full flex-col overflow-hidden bg-canvas transition-all duration-300 ease-in-out">
+-      <TopNavigationRoot />
++      {!OFIS_EMBEDDED && <TopNavigationRoot />}
+       <div className="relative flex size-full overflow-hidden">
+         {/* Conditionally render AppRailRoot based on context */}
+         {shouldRenderAppRail && <AppRailRoot />}
+@@ -31,6 +33,7 @@ export const WorkspaceContentWrapper = observer(function WorkspaceContentWrapper
+             "relative size-full flex-grow overflow-hidden pr-2 pb-2 pl-2 transition-all duration-300 ease-in-out",
+             {
+               "pl-0!": shouldRenderAppRail,
++              "p-0!": OFIS_EMBEDDED,
+             }
+           )}
+         >
+diff --git a/apps/web/components/workspace/edition-badge.tsx b/apps/web/components/workspace/edition-badge.tsx
+index 4f1cd01..ef1898a 100644
+--- a/apps/web/components/workspace/edition-badge.tsx
++++ b/apps/web/components/workspace/edition-badge.tsx
+@@ -4,43 +4,6 @@
+  * See the LICENSE file for details.
+  */
+ 
+-import { useState } from "react";
+-import { observer } from "mobx-react";
+-// ui
+-import { useTranslation } from "@plane/i18n";
+-import { Tooltip } from "@makeplane/propel/components/tooltip";
+-// hooks
+-import { usePlatformOS } from "@/hooks/use-platform-os";
+-import packageJson from "package.json";
+-// local components
+-import { Button } from "@makeplane/propel/components/button";
+-import { PaidPlanUpgradeModal } from "@/components/license/modal/upgrade-modal";
+-
+-export const WorkspaceEditionBadge = observer(function WorkspaceEditionBadge() {
+-  // states
+-  const [isPaidPlanPurchaseModalOpen, setIsPaidPlanPurchaseModalOpen] = useState(false);
+-  // translation
+-  const { t } = useTranslation();
+-  // platform
+-  const { isMobile } = usePlatformOS();
+-
+-  return (
+-    <>
+-      <PaidPlanUpgradeModal
+-        isOpen={isPaidPlanPurchaseModalOpen}
+-        handleClose={() => setIsPaidPlanPurchaseModalOpen(false)}
+-      />
+-      <Tooltip label={`Version: v${packageJson.version}`} disabled={isMobile}>
+-        <Button
+-          variant="tertiary"
+-          size="md"
+-          stretch="auto"
+-          label="Community"
+-          onClick={() => setIsPaidPlanPurchaseModalOpen(true)}
+-          aria-haspopup="dialog"
+-          aria-label={t("aria_labels.projects_sidebar.edition_badge")}
+-        />
+-      </Tooltip>
+-    </>
+-  );
+-});
++export function WorkspaceEditionBadge() {
++  return null;
++}
+diff --git a/apps/web/components/workspace/sidebar/help-section/root.tsx b/apps/web/components/workspace/sidebar/help-section/root.tsx
+index f267fb6..7cf3e42 100644
+--- a/apps/web/components/workspace/sidebar/help-section/root.tsx
++++ b/apps/web/components/workspace/sidebar/help-section/root.tsx
+@@ -4,10 +4,10 @@
+  * See the LICENSE file for details.
+  */
+ 
+-import React, { useState } from "react";
++import React from "react";
+ import { observer } from "mobx-react";
+-import { HelpOutline, PagesOutline, UserAltOutline } from "@makeplane/propel/icons";
+-import { TALK_TO_SALES_URL } from "@plane/constants";
++import { Github, HelpOutline } from "@makeplane/propel/icons";
++import { OFIS_SOURCE_URL } from "@plane/constants";
+ import { useTranslation } from "@plane/i18n";
+ // ui
+ import { Icon } from "@makeplane/propel/components/icon";
+@@ -15,7 +15,6 @@ import { Menu, MenuContent, MenuFooter, MenuItem, MenuSeparator, MenuTrigger } f
+ import { Tooltip } from "@makeplane/propel/components/tooltip";
+ import { IconButton } from "@makeplane/propel/elements/icon-button";
+ // components
+-import { ProductUpdatesModal } from "@/components/global";
+ import { PlaneVersionNumber } from "@/components/global/version-number";
+ // hooks
+ import { usePowerK } from "@/hooks/store/use-power-k";
+@@ -24,13 +23,9 @@ export const HelpMenuRoot = observer(function HelpMenuRoot() {
+   // store hooks
+   const { t } = useTranslation();
+   const { toggleShortcutsListModal } = usePowerK();
+-  // states
+-  const [isProductUpdatesModalOpen, setProductUpdatesModalOpen] = useState(false);
+ 
+   return (
+     <>
+-      <ProductUpdatesModal isOpen={isProductUpdatesModalOpen} handleClose={() => setProductUpdatesModalOpen(false)} />
+-
+       <Menu>
+         <Tooltip label={t("power_k.group_titles.help")} side="bottom">
+           <MenuTrigger
+@@ -55,22 +50,12 @@ export const HelpMenuRoot = observer(function HelpMenuRoot() {
+             </MenuFooter>
+           }
+         >
+-          <MenuItem
+-            icon={<Icon icon={PagesOutline} tint="secondary" />}
+-            label={t("documentation")}
+-            onClick={() => window.open("https://go.plane.so/p-docs", "_blank")}
+-          />
+-          <MenuItem
+-            icon={<Icon icon={UserAltOutline} tint="secondary" />}
+-            label={t("contact_sales")}
+-            onClick={() => window.open(TALK_TO_SALES_URL, "_blank", "noopener,noreferrer")}
+-          />
+-          <MenuSeparator />
+           <MenuItem label={t("keyboard_shortcuts")} onClick={() => toggleShortcutsListModal(true)} />
+-          <MenuItem label={t("whats_new")} onClick={() => setProductUpdatesModalOpen(true)} />
++          <MenuSeparator />
+           <MenuItem
+-            label="Forum"
+-            onClick={() => window.open("https://forum.plane.so", "_blank", "noopener,noreferrer")}
++            icon={<Icon icon={Github} tint="secondary" />}
++            label="Source code (AGPL-3.0)"
++            onClick={() => window.open(OFIS_SOURCE_URL, "_blank", "noopener,noreferrer")}
+           />
+         </MenuContent>
+       </Menu>
+diff --git a/apps/web/components/workspace/sidebar/workspace-menu.tsx b/apps/web/components/workspace/sidebar/workspace-menu.tsx
+index ae896ff..c4e9cc9 100644
+--- a/apps/web/components/workspace/sidebar/workspace-menu.tsx
++++ b/apps/web/components/workspace/sidebar/workspace-menu.tsx
+@@ -9,7 +9,7 @@ import { observer } from "mobx-react";
+ import { useParams } from "next/navigation";
+ import { Collapsible } from "@makeplane/propel/components/collapsible";
+ // plane imports
+-import { AnalyticsOutline, CyclesOutline, ProjectsOutline, ViewsOutline } from "@makeplane/propel/icons";
++import { AnalyticsOutline, ProjectsOutline, ViewsOutline } from "@makeplane/propel/icons";
+ import { useTranslation } from "@plane/i18n";
+ import { EUserWorkspaceRoles } from "@plane/types";
+ // hooks
+@@ -43,13 +43,6 @@ export const SidebarWorkspaceMenu = observer(function SidebarWorkspaceMenu() {
+       access: [EUserWorkspaceRoles.ADMIN, EUserWorkspaceRoles.MEMBER, EUserWorkspaceRoles.GUEST],
+       Icon: ViewsOutline,
+     },
+-    {
+-      key: "active-cycles",
+-      labelTranslationKey: "sidebar.cycles",
+-      href: `/${workspaceSlug}/active-cycles/`,
+-      access: [EUserWorkspaceRoles.ADMIN, EUserWorkspaceRoles.MEMBER],
+-      Icon: CyclesOutline,
+-    },
+     {
+       key: "analytics",
+       labelTranslationKey: "sidebar.analytics",
+diff --git a/apps/web/lib/ofis-embed.tsx b/apps/web/lib/ofis-embed.tsx
+new file mode 100644
+index 0000000..597518d
+--- /dev/null
++++ b/apps/web/lib/ofis-embed.tsx
+@@ -0,0 +1,100 @@
++/**
++ * Copyright (c) 2023-present Plane Software, Inc. and contributors
++ * SPDX-License-Identifier: AGPL-3.0-only
++ * See the LICENSE file for details.
++ */
++
++import { useEffect, useRef } from "react";
++import { observer } from "mobx-react";
++import { useLocation, useNavigate } from "react-router";
++import { useProject } from "@/hooks/store/use-project";
++
++/** The Ofis app allowed to frame this one, set at build time; empty means Plane never runs embedded. */
++export const OFIS_APP_ORIGIN = process.env.VITE_OFIS_APP_ORIGIN || "";
++
++export type OfisTarget = "assigned" | "views" | "settings" | "project";
++
++/**
++ * Wire contract with the Ofis app, both directions through postMessage on OFIS_APP_ORIGIN only.
++ * To Ofis: `{ type: "ofis:nav", workspace, projects: [{ id, name }] }` and `{ type: "ofis:location", target, projectId }`.
++ * From Ofis: `{ type: "ofis:navigate", target, projectId? }`, where a project the user has not joined is ignored, and
++ * `{ type: "ofis:ready" }`, answered with the current nav and location.
++ */
++export type OfisToParent =
++  | { type: "ofis:nav"; workspace: string; projects: { id: string; name: string }[] }
++  | { type: "ofis:location"; target: OfisTarget | null; projectId: string | null };
++
++function framedByOfis(): boolean {
++  if (!OFIS_APP_ORIGIN || typeof window === "undefined" || window.self === window.top) return false;
++  const ancestors = window.location.ancestorOrigins;
++  return !ancestors || ancestors.length === 0 || ancestors[0] === OFIS_APP_ORIGIN;
++}
++
++export const OFIS_EMBEDDED = framedByOfis();
++
++function post(message: OfisToParent) {
++  window.parent.postMessage(message, OFIS_APP_ORIGIN);
++}
++
++export function ofisPath(workspace: string, target: OfisTarget, projectId?: string): string | null {
++  if (target === "assigned") return `/${workspace}/workspace-views/assigned/`;
++  if (target === "views") return `/${workspace}/workspace-views/all-issues/`;
++  if (target === "settings") return `/${workspace}/settings/`;
++  return projectId ? `/${workspace}/projects/${projectId}/issues/` : null;
++}
++
++export function ofisLocation(workspace: string, pathname: string): { target: OfisTarget | null; projectId: string | null } {
++  const rest = pathname.startsWith(`/${workspace}/`) ? pathname.slice(workspace.length + 2) : "";
++  if (rest.startsWith("workspace-views/assigned")) return { target: "assigned", projectId: null };
++  if (rest.startsWith("workspace-views/")) return { target: "views", projectId: null };
++  if (rest.startsWith("settings")) return { target: "settings", projectId: null };
++  const project = /^projects\/([0-9a-f-]{36})\//.exec(rest);
++  return project ? { target: "project", projectId: project[1] } : { target: null, projectId: null };
++}
++
++/** Tells Ofis this workspace's menus and where the user is, and follows Ofis's menu clicks. */
++export const OfisEmbedBridge = observer(function OfisEmbedBridge({ workspaceSlug }: { workspaceSlug: string }) {
++  const { joinedProjectIds, getPartialProjectById } = useProject();
++  const navigate = useNavigate();
++  const { pathname } = useLocation();
++  const projects = joinedProjectIds.flatMap((id) => {
++    const project = getPartialProjectById(id);
++    return project ? [{ id, name: project.name }] : [];
++  });
++  const projectsKey = JSON.stringify(projects);
++  const latest = useRef({ workspaceSlug, projectsKey, pathname, joinedProjectIds, navigate });
++  latest.current = { workspaceSlug, projectsKey, pathname, joinedProjectIds, navigate };
++
++  useEffect(() => {
++    if (OFIS_EMBEDDED) post({ type: "ofis:nav", workspace: workspaceSlug, projects: JSON.parse(projectsKey) });
++  }, [workspaceSlug, projectsKey]);
++
++  useEffect(() => {
++    if (OFIS_EMBEDDED) post({ type: "ofis:location", ...ofisLocation(workspaceSlug, pathname) });
++  }, [workspaceSlug, pathname]);
++
++  useEffect(() => {
++    if (!OFIS_EMBEDDED) return;
++    const onMessage = (event: MessageEvent) => {
++      if (event.origin !== OFIS_APP_ORIGIN || event.source !== window.parent) return;
++      const data: unknown = event.data;
++      const type = data && typeof data === "object" ? (data as { type?: unknown }).type : undefined;
++      const now = latest.current;
++      if (type === "ofis:ready") {
++        post({ type: "ofis:nav", workspace: now.workspaceSlug, projects: JSON.parse(now.projectsKey) });
++        post({ type: "ofis:location", ...ofisLocation(now.workspaceSlug, now.pathname) });
++        return;
++      }
++      if (type !== "ofis:navigate") return;
++      const { target, projectId } = data as { target?: unknown; projectId?: unknown };
++      if (target !== "assigned" && target !== "views" && target !== "settings" && target !== "project") return;
++      if (target === "project" && (typeof projectId !== "string" || !now.joinedProjectIds.includes(projectId))) return;
++      const path = ofisPath(now.workspaceSlug, target, typeof projectId === "string" ? projectId : undefined);
++      if (path) now.navigate(path);
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  }, []);
++
++  return null;
++});
+diff --git a/packages/blocks/src/icons/brand/plane-lockup.tsx b/packages/blocks/src/icons/brand/plane-lockup.tsx
+index 706b7a2..2064c77 100644
+--- a/packages/blocks/src/icons/brand/plane-lockup.tsx
++++ b/packages/blocks/src/icons/brand/plane-lockup.tsx
+@@ -8,45 +8,29 @@ import * as React from "react";
+ 
+ export type PlaneLockupProps = React.ComponentPropsWithoutRef<"svg">;
+ 
+-export function PlaneLockup({ width = "253", height = "53", className, color = "currentColor" }: PlaneLockupProps) {
+-  const clipPathId = React.useId();
++export function PlaneLockup({ width = "46", height = "20", className, color = "currentColor" }: PlaneLockupProps) {
+   return (
+     <svg
+       width={width}
+       height={height}
+-      viewBox="0 0 253 53"
++      viewBox="0 0 46 20"
++      preserveAspectRatio="xMinYMid meet"
+       fill={color}
+       xmlns="http://www.w3.org/2000/svg"
+       className={className}
++      aria-hidden="true"
+     >
+-      <g clipPath={`url(#${clipPathId})`}>
+-        <path
+-          d="M217.077 51.4468H210.972L210.98 31.4317C210.717 27.7545 208.786 25.1545 205.03 24.6199C198.587 23.7006 194.663 27.8828 194.21 34.0258L194.218 51.4468H188.041V20.2543H192.158L194.255 26.8846H194.6C195.825 22.8701 198.684 20.4831 202.898 19.5757C210.126 18.0231 216.643 22.2724 217.079 29.8239V51.4468H217.077Z"
+-          fill={color}
+-        />
+-        <path
+-          d="M163.812 19.7315C158.03 20.9566 153.67 25.2354 153.222 31.264H159.395C159.669 28.3484 161.561 25.9969 164.267 24.9553C167.418 23.7401 172.805 23.8881 175.178 26.6005C176.774 28.4253 177.305 31.5816 175.212 33.2249C172.675 35.2173 166.39 34.6117 163.214 34.7636C158.631 34.9826 154.141 36.8429 153.183 41.7727C151.1 52.5042 165.035 54.9267 171.902 49.8963C174.095 48.2885 175.672 45.8443 176.261 43.1792H176.577L178.788 51.4508H182.61V29.964C182.517 20.3214 171.462 18.108 163.81 19.7315H163.812ZM174.847 41.2637C172.484 45.649 166.958 49.0441 162.218 47.3318C158.44 45.9686 158.268 40.4095 161.973 38.9181C165.613 37.4524 173.732 38.9694 176.368 34.949C176.275 37.0855 175.906 39.2989 174.849 41.2637H174.847Z"
+-          fill={color}
+-        />
+-        <path
+-          d="M113.082 35.5652V51.4475H106.611V9.00063H124.863C125.007 8.99274 125.141 9.06178 125.283 9.06967C133.732 9.53129 139.297 13.601 139.104 22.6025C138.928 30.7991 132.663 35.2199 124.934 35.5671H113.082V35.5652ZM113.082 14.4828V30.2941H124.088C129.595 29.8956 133.071 27.1022 132.491 21.265C131.967 15.9781 127.802 14.6544 123.107 14.4788C119.795 14.3546 116.402 14.5795 113.082 14.4808V14.4828Z"
+-          fill={color}
+-        />
+-        <path d="M148.647 9H142.529V51.4468H148.647V9Z" fill={color} />
+-        <path
+-          d="M245.872 42.418C244.911 44.4953 243.138 46.1603 240.934 46.8981C238.368 47.7562 234.479 47.5431 232.083 46.2569C228.67 44.4263 227.145 40.6485 227.137 36.8984H251.891C252.194 33.6908 251.902 30.3648 250.496 27.4333C247.083 20.3177 238.859 17.7236 231.513 19.9429C222.868 22.5568 220.165 31.4162 221.462 39.6543C222.86 48.5611 230.197 52.976 238.958 52.3585C244.884 51.9423 250.271 48.1192 251.788 42.4161H245.874L245.872 42.418ZM227.208 32.4381C227.778 26.2457 233.347 23.2018 239.163 24.4269C243.361 25.3107 245.75 28.9523 245.842 33.1068H227.145C227.145 33.1068 227.19 32.6255 227.208 32.4401V32.4381Z"
+-          fill={color}
+-        />
+-        <path
+-          d="M44.3223 2.9264C44.3223 0.754665 46.6083 -0.65811 48.5508 0.313121L80.4551 16.2653C82.9294 17.5024 84.4922 20.0321 84.4922 22.7985V48.2487C84.4922 50.4204 82.2071 51.833 80.2646 50.8619L62.3281 41.8932V22.7975C62.3281 20.0311 60.7653 17.5015 58.291 16.2643L44.3223 9.27992V2.9264ZM0 2.92543C8.01645e-05 0.753753 2.28609 -0.659069 4.22852 0.312144L22.1582 9.27699V28.3766C22.1582 31.1428 23.7213 33.6716 26.1953 34.9088L40.1699 41.8952V48.2487C40.1697 50.4202 37.8847 51.832 35.9424 50.861L4.03711 34.9088C1.56305 33.6716 0 31.1428 0 28.3766V2.92543ZM22.1582 2.92543C22.1583 0.753753 24.4443 -0.659069 26.3867 0.312144L44.3223 9.27992V28.3776C44.3223 31.1439 45.8861 33.6727 48.3604 34.9098L62.3281 41.8932V48.2487C62.3279 50.4202 60.0429 51.832 58.1006 50.861L40.1699 41.8952V22.7975C40.1699 20.0311 38.6071 17.5015 36.1328 16.2643L22.1582 9.27699V2.92543Z"
+-          fill={color}
+-        />
+-      </g>
+-      <defs>
+-        <clipPath id={clipPathId}>
+-          <rect width="252" height="53" fill="white" />
+-        </clipPath>
+-      </defs>
++      <text
++        x="0"
++        y="16"
++        fill={color}
++        fontFamily="Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
++        fontSize="19"
++        fontWeight="700"
++        letterSpacing="-0.4"
++      >
++        Ofis
++      </text>
+     </svg>
+   );
+ }
+diff --git a/packages/blocks/src/icons/brand/plane-logo.tsx b/packages/blocks/src/icons/brand/plane-logo.tsx
+index e9b65db..7a68cfe 100644
+--- a/packages/blocks/src/icons/brand/plane-logo.tsx
++++ b/packages/blocks/src/icons/brand/plane-logo.tsx
+@@ -8,20 +8,29 @@ import * as React from "react";
+ 
+ export type PlaneLogoProps = React.ComponentPropsWithoutRef<"svg">;
+ 
+-export function PlaneLogo({ width = "85", height = "52", className, color = "currentColor" }: PlaneLogoProps) {
++export function PlaneLogo({ width = "64", height = "32", className, color = "currentColor" }: PlaneLogoProps) {
+   return (
+     <svg
+       width={width}
+       height={height}
+-      viewBox="0 0 85 52"
++      viewBox="0 0 64 32"
+       fill={color}
+       xmlns="http://www.w3.org/2000/svg"
+       className={className}
++      aria-hidden="true"
+     >
+-      <path
+-        d="M44.3223 2.9264C44.3223 0.754665 46.6083 -0.65811 48.5508 0.313121L80.4551 16.2653C82.9294 17.5024 84.4922 20.0321 84.4922 22.7985V48.2487C84.4922 50.4204 82.2071 51.833 80.2646 50.8619L62.3281 41.8932V22.7975C62.3281 20.0311 60.7653 17.5015 58.291 16.2643L44.3223 9.27992V2.9264ZM0 2.92543C8.01645e-05 0.753753 2.28609 -0.659069 4.22852 0.312144L22.1582 9.27699V28.3766C22.1582 31.1428 23.7213 33.6716 26.1953 34.9088L40.1699 41.8952V48.2487C40.1697 50.4202 37.8847 51.832 35.9424 50.861L4.03711 34.9088C1.56305 33.6716 0 31.1428 0 28.3766V2.92543ZM22.1582 2.92543C22.1583 0.753753 24.4443 -0.659069 26.3867 0.312144L44.3223 9.27992V28.3776C44.3223 31.1439 45.8861 33.6727 48.3604 34.9098L62.3281 41.8932V48.2487C62.3279 50.4202 60.0429 51.832 58.1006 50.861L40.1699 41.8952V22.7975C40.1699 20.0311 38.6071 17.5015 36.1328 16.2643L22.1582 9.27699V2.92543Z"
++      <text
++        x="32"
++        y="25"
++        textAnchor="middle"
+         fill={color}
+-      />
++        fontFamily="Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
++        fontSize="26"
++        fontWeight="700"
++        letterSpacing="-0.5"
++      >
++        Ofis
++      </text>
+     </svg>
+   );
+ }
+diff --git a/packages/constants/src/endpoints.ts b/packages/constants/src/endpoints.ts
+index 630f07e..988a742 100644
+--- a/packages/constants/src/endpoints.ts
++++ b/packages/constants/src/endpoints.ts
+@@ -24,9 +24,9 @@ export const WEB_BASE_URL = process.env.VITE_WEB_BASE_URL || "";
+ export const WEB_BASE_PATH = process.env.VITE_WEB_BASE_PATH || "";
+ export const WEB_URL = encodeURI(`${WEB_BASE_URL}${WEB_BASE_PATH}`);
+ // plane website url
+-export const WEBSITE_URL = process.env.VITE_WEBSITE_URL || "https://plane.so";
++export const WEBSITE_URL = process.env.VITE_WEBSITE_URL || "";
+ // support email
+-export const SUPPORT_EMAIL = process.env.VITE_SUPPORT_EMAIL || "support@plane.so";
++export const SUPPORT_EMAIL = process.env.VITE_SUPPORT_EMAIL || "";
+ // marketing links
+ export const MARKETING_PRICING_PAGE_LINK = "https://plane.so/pricing";
+ export const MARKETING_CONTACT_US_PAGE_LINK = "https://plane.so/contact";
+diff --git a/packages/constants/src/metadata.ts b/packages/constants/src/metadata.ts
+index c44e441..d8f902a 100644
+--- a/packages/constants/src/metadata.ts
++++ b/packages/constants/src/metadata.ts
+@@ -4,20 +4,17 @@
+  * See the LICENSE file for details.
+  */
+ 
+-export const SITE_NAME = "Plane | Simple, extensible, open-source project management tool.";
+-export const SITE_TITLE = "Plane | Simple, extensible, open-source project management tool.";
+-export const SITE_DESCRIPTION =
+-  "Open-source project management tool to manage work items, cycles, and product roadmaps easily";
+-export const SITE_KEYWORDS =
+-  "software development, plan, ship, software, accelerate, code management, release management, project management, work items tracking, agile, scrum, kanban, collaboration";
+-export const SITE_URL = "https://app.plane.so/";
+-export const TWITTER_USER_NAME = "Plane | Simple, extensible, open-source project management tool.";
++export const SITE_NAME = "Ofis Projets";
++export const SITE_TITLE = "Ofis Projets";
++export const SITE_DESCRIPTION = "Projets, tâches et feuilles de route de ton équipe Ofis";
++export const SITE_KEYWORDS = "Ofis, projets, tâches, kanban, feuille de route";
++export const SITE_URL = "/";
++export const TWITTER_USER_NAME = "Ofis";
++export const OFIS_SOURCE_URL = "https://github.com/Benjo2618/OfisPlane";
+ 
+-// Plane Sites Metadata
+-export const SPACE_SITE_NAME = "Plane Publish | Make your Plane boards and roadmaps pubic with just one-click. ";
+-export const SPACE_SITE_TITLE = "Plane Publish | Make your Plane boards public with one-click";
+-export const SPACE_SITE_DESCRIPTION = "Plane Publish is a customer feedback management tool built on top of plane.so";
+-export const SPACE_SITE_KEYWORDS =
+-  "software development, customer feedback, software, accelerate, code management, release management, project management, work items tracking, agile, scrum, kanban, collaboration";
+-export const SPACE_SITE_URL = "https://app.plane.so/";
+-export const SPACE_TWITTER_USER_NAME = "planepowers";
++export const SPACE_SITE_NAME = "Ofis Projets";
++export const SPACE_SITE_TITLE = "Ofis Projets";
++export const SPACE_SITE_DESCRIPTION = "Tableau partagé par une équipe Ofis";
++export const SPACE_SITE_KEYWORDS = "Ofis, projets, tâches, kanban, feuille de route";
++export const SPACE_SITE_URL = "/";
++export const SPACE_TWITTER_USER_NAME = "Ofis";
+diff --git a/packages/constants/src/settings/docs.ts b/packages/constants/src/settings/docs.ts
+index 057af43..b23b0fc 100644
+--- a/packages/constants/src/settings/docs.ts
++++ b/packages/constants/src/settings/docs.ts
+@@ -4,18 +4,18 @@
+  * See the LICENSE file for details.
+  */
+ 
+-/** Help-center pages that settings headings link to with a "Docs" button. */
++/** Help-center pages that settings headings link to with a "Docs" button; empty hides the button. */
+ export const SETTINGS_DOCS_URLS = {
+   // workspace
+-  exports: "https://docs.plane.so/core-concepts/export#export-data",
+-  webhooks: "https://docs.plane.so/dev-tools/intro-webhooks",
++  exports: "",
++  webhooks: "",
+   // project
+-  states: "https://docs.plane.so/core-concepts/issues/states",
+-  labels: "https://docs.plane.so/core-concepts/issues/labels",
+-  estimates: "https://docs.plane.so/core-concepts/issues/estimates",
+-  cycles: "https://docs.plane.so/core-concepts/cycles",
+-  modules: "https://docs.plane.so/core-concepts/modules",
+-  views: "https://docs.plane.so/core-concepts/views",
+-  pages: "https://docs.plane.so/core-concepts/pages/overview",
+-  intake: "https://docs.plane.so/core-concepts/intake",
++  states: "",
++  labels: "",
++  estimates: "",
++  cycles: "",
++  modules: "",
++  views: "",
++  pages: "",
++  intake: "",
+ } as const;
+diff --git a/packages/constants/src/settings/workspace.ts b/packages/constants/src/settings/workspace.ts
+index e9d326e..607e655 100644
+--- a/packages/constants/src/settings/workspace.ts
++++ b/packages/constants/src/settings/workspace.ts
+@@ -72,7 +72,6 @@ export const GROUPED_WORKSPACE_SETTINGS: Record<WORKSPACE_SETTINGS_CATEGORY, TWo
+   [WORKSPACE_SETTINGS_CATEGORY.ADMINISTRATION]: [
+     WORKSPACE_SETTINGS["general"],
+     WORKSPACE_SETTINGS["members"],
+-    WORKSPACE_SETTINGS["billing-and-plans"],
+     WORKSPACE_SETTINGS["export"],
+   ],
+   [WORKSPACE_SETTINGS_CATEGORY.FEATURES]: [],
+diff --git a/packages/tailwind-config/index.css b/packages/tailwind-config/index.css
+index ff3e622..94906eb 100644
+--- a/packages/tailwind-config/index.css
++++ b/packages/tailwind-config/index.css
+@@ -144,3 +144,41 @@ body {
+     @apply text-placeholder;
+   }
+ }
++
++/* Ofis brand: the accent scale of the Ofis app (#1084fe), built with propel's own custom-theme mixes. */
++@layer base {
++  :root,
++  :host {
++    --ofis-brand-base: #1084fe;
++    --brand-50: color-mix(in oklch, var(--ofis-brand-base), white 96%);
++    --brand-100: color-mix(in oklch, var(--ofis-brand-base), white 92%);
++    --brand-200: color-mix(in oklch, var(--ofis-brand-base), white 84%);
++    --brand-300: color-mix(in oklch, var(--ofis-brand-base), white 72%);
++    --brand-400: color-mix(in oklch, var(--ofis-brand-base), white 56%);
++    --brand-500: color-mix(in oklch, var(--ofis-brand-base), white 36%);
++    --brand-600: color-mix(in oklch, var(--ofis-brand-base), white 16%);
++    --brand-700: var(--ofis-brand-base);
++    --brand-800: color-mix(in oklch, var(--ofis-brand-base), black 18%);
++    --brand-900: color-mix(in oklch, var(--ofis-brand-base), black 32%);
++    --brand-1000: color-mix(in oklch, var(--ofis-brand-base), black 48%);
++    --brand-1100: color-mix(in oklch, var(--ofis-brand-base), black 64%);
++    --brand-1200: color-mix(in oklch, var(--ofis-brand-base), black 78%);
++    --brand-default: var(--ofis-brand-base);
++
++    @variant dark {
++      --brand-50: color-mix(in oklch, var(--ofis-brand-base), black 76%);
++      --brand-100: color-mix(in oklch, var(--ofis-brand-base), black 70%);
++      --brand-200: color-mix(in oklch, var(--ofis-brand-base), black 56%);
++      --brand-300: color-mix(in oklch, var(--ofis-brand-base), black 42%);
++      --brand-400: color-mix(in oklch, var(--ofis-brand-base), black 28%);
++      --brand-500: color-mix(in oklch, var(--ofis-brand-base), black 14%);
++      --brand-600: var(--ofis-brand-base);
++      --brand-700: color-mix(in oklch, var(--ofis-brand-base), white 14%);
++      --brand-800: color-mix(in oklch, var(--ofis-brand-base), white 30%);
++      --brand-900: color-mix(in oklch, var(--ofis-brand-base), white 46%);
++      --brand-1000: color-mix(in oklch, var(--ofis-brand-base), white 62%);
++      --brand-1100: color-mix(in oklch, var(--ofis-brand-base), white 76%);
++      --brand-1200: color-mix(in oklch, var(--ofis-brand-base), white 88%);
++    }
++  }
++}
